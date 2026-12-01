@@ -26,6 +26,7 @@ class UsbCdcSerial(
 
     override fun description(): String = "${device.deviceName} vid=%04x pid=%04x".format(device.vendorId, device.productId)
 
+    @Synchronized
     fun open(baudRate: Int = 921_600) {
         logger.info("Opening ${description()}; baud=$baudRate interfaces=${device.interfaceCount} permission=${usbManager.hasPermission(device)}")
         val conn = usbManager.openDevice(device) ?: run {
@@ -143,6 +144,7 @@ class UsbCdcSerial(
         }
     }
 
+    @Synchronized
     override fun close() {
         val conn = connection
         if (conn != null) {

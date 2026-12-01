@@ -9,9 +9,12 @@ class IntersectionStateStore {
     private var lastKey: IntersectionKey? = null
     private var diagnostics = IntersectionDiagnostics()
 
-    fun accept(packet: ByteArray, receivedAtMs: Long = System.currentTimeMillis()): IntersectionSnapshot? {
+    fun accept(packet: ByteArray, receivedAtMs: Long = System.currentTimeMillis()): IntersectionSnapshot? =
+        accept(ItsFrameExtractor.extractDetailed(packet), receivedAtMs)
+
+    internal fun accept(extraction: ItsExtractionResult, receivedAtMs: Long): IntersectionSnapshot? {
         diagnostics = diagnostics.copy(framesInspected = diagnostics.framesInspected + 1)
-        val its = when (val extraction = ItsFrameExtractor.extractDetailed(packet)) {
+        val its = when (extraction) {
             is ItsExtractionResult.Success -> {
                 diagnostics = diagnostics.copy(
                     itsPacketsExtracted = diagnostics.itsPacketsExtracted + 1,

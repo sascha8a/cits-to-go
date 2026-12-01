@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -34,7 +35,8 @@ class BleGattSerial(private val context: Context) : CtgByteTransport {
     private var firstWriteCompleted = false
     private val bluetoothManager = context.getSystemService(BluetoothManager::class.java)
     private val adapter = bluetoothManager.adapter ?: throw IOException("Bluetooth is not supported")
-    private val incoming = LinkedBlockingQueue<ByteArray>()
+    private val incoming = LinkedBlockingQueue<ByteArray>(512)
+    private val gattLock = Any()
     private val writeLock = Any()
     private val connectError = AtomicReference<String?>(null)
 
@@ -50,7 +52,7 @@ class BleGattSerial(private val context: Context) : CtgByteTransport {
     @Volatile private var closed = false
     @Volatile private var pendingWrite: CountDownLatch? = null
     @Volatile private var notificationSetupStarted = false
-    private var pendingRead: ByteArray? = null
+    @Volatile private var pendingRead: ByteArray? = null
     private var pendingReadOffset = 0
 
     override fun description(): String {
@@ -104,7 +106,7 @@ class BleGattSerial(private val context: Context) : CtgByteTransport {
                 logger.info("Enrolled BLE device discovered; RSSI=${result.rssi} bondState=${result.device.bondState}; connecting GATT")
                 runCatching { scanner.stopScan(this) }
                 setupStage = "GATT connection"
-                gatt = result.device.connectGatt(context, false, gattCallback(ready), BluetoothDevice.TRANSPORT_LE)
+                installGatt(result.device.connectGatt(context, false, gattCallback(ready), BluetoothDevice.TRANSPORT_LE))
                 logger.fine("connectGatt returned client=${gatt != null}; autoConnect=false transport=LE")
                 found.countDown()
             }
@@ -126,7 +128,7 @@ class BleGattSerial(private val context: Context) : CtgByteTransport {
         } else {
             setupStage = "direct GATT connection"
             connectedDevice = targetDevice
-            gatt = targetDevice.connectGatt(context, false, gattCallback(ready), BluetoothDevice.TRANSPORT_LE)
+            installGatt(targetDevice.connectGatt(context, false, gattCallback(ready), BluetoothDevice.TRANSPORT_LE))
             logger.fine("Direct connectGatt returned client=${gatt != null}; autoConnect=false transport=LE")
             found.countDown()
         }
@@ -162,7 +164,7 @@ class BleGattSerial(private val context: Context) : CtgByteTransport {
             if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
                 if (!closed) connectError.compareAndSet(null, "Bluetooth disconnected (status $status)")
                 ready.countDown()
-                incoming.offer(DISCONNECTED)
+                signalDisconnected()
                 pendingWrite?.countDown()
                 return
             }
@@ -274,7 +276,11 @@ class BleGattSerial(private val context: Context) : CtgByteTransport {
         if (firstNotification.compareAndSet(false, true)) {
             logger.info("First BLE notification received: bytes=${value.size} stage=$setupStage MTU=$mtu; awaiting valid CTG frame")
         }
-        incoming.offer(value)
+        if (closed || connectError.get() != null || value.isEmpty()) return
+        if (!incoming.offer(value.copyOf())) {
+            connectError.compareAndSet(null, "BLE receive queue overflow; reconnecting to preserve CTG framing")
+            signalDisconnected()
+        }
     }
 
     @Synchronized
@@ -298,7 +304,7 @@ class BleGattSerial(private val context: Context) : CtgByteTransport {
             return
         }
         val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothGatt.GATT_SUCCESS
+            gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             run {
@@ -366,7 +372,7 @@ class BleGattSerial(private val context: Context) : CtgByteTransport {
                         characteristic,
                         chunk,
                         BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
-                    ) == BluetoothGatt.GATT_SUCCESS
+                    ) == BluetoothStatusCodes.SUCCESS
                 } else {
                     @Suppress("DEPRECATION")
                     run {
@@ -396,13 +402,23 @@ class BleGattSerial(private val context: Context) : CtgByteTransport {
         }
     }
 
+    private fun installGatt(candidate: BluetoothGatt?) {
+        synchronized(gattLock) {
+            if (closed) runCatching { candidate?.close() } else gatt = candidate
+        }
+    }
+
+    private fun signalDisconnected() {
+        incoming.clear()
+        incoming.offer(DISCONNECTED)
+    }
+
     override fun close() {
         logger.info("Closing BLE transport; stage=$setupStage receivedNotification=${firstNotification.get()} queuedNotifications=${incoming.size}")
         closed = true
         pendingWrite?.countDown()
-        incoming.offer(DISCONNECTED)
-        val current = gatt
-        gatt = null
+        signalDisconnected()
+        val current = synchronized(gattLock) { gatt.also { gatt = null } }
         runCatching { current?.disconnect() }
         runCatching { current?.close() }
         rxCharacteristic = null

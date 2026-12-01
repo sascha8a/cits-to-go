@@ -1,7 +1,5 @@
 package org.opentrafficmap.citstogo.bridge
 
-import android.content.Context
-import android.content.SharedPreferences
 import java.io.BufferedOutputStream
 import java.io.Closeable
 import java.io.EOFException
@@ -10,6 +8,8 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Where a [MqttSpool] keeps the cursor into its own file between process deaths.
@@ -21,25 +21,15 @@ import java.io.RandomAccessFile
 interface SpoolOffsets {
     fun load(): Long
     fun save(readOffset: Long)
-}
-
-private class SharedPreferencesSpoolOffsets(private val prefs: SharedPreferences) : SpoolOffsets {
-    override fun load(): Long = prefs.getLong(KEY_READ_OFFSET, 0L)
-
-    override fun save(readOffset: Long) {
-        prefs.edit().putLong(KEY_READ_OFFSET, readOffset).apply()
-    }
-
-    private companion object {
-        const val KEY_READ_OFFSET = "read_offset"
-    }
+    /** Persist the reset before replacing the file, so a crash can duplicate but cannot skip records. */
+    fun resetBeforeCompaction() = save(0)
 }
 
 /**
  * An append-only spool of packet payloads waiting for a broker session, with a read cursor that
  * survives a restart.
  *
- * [append] runs on the thread that drains the radio transport, so the cost of a record is the cost
+ * [append] runs on the publisher node’s spool worker, so the cost of a record is the cost
  * of keeping that transport alive: the payload goes into a buffered stream, and the cursor is
  * persisted on a cadence rather than per record. The cursor is also the only piece of state the
  * prefs hold, because [pending] is recomputed from the file by [recover] and storing it alongside
@@ -53,14 +43,11 @@ class MqttSpool(
 ) : Closeable {
     data class Record(val payload: ByteArray, val nextOffset: Long)
 
-    constructor(context: Context) : this(
-        File(context.filesDir, FILE_NAME),
-        SharedPreferencesSpoolOffsets(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)),
-    )
-
     private var appendOut: BufferedOutputStream? = null
     private var readOffset = 0L
     private var writeOffset = 0L
+    // Keep acknowledgments from batches already on the network valid across file compaction.
+    private var fileBase = 0L
     private var pending = 0L
     private var unflushed = 0
     private var capacityDropped = 0L
@@ -84,7 +71,7 @@ class MqttSpool(
         trimToCapacity()
         // One cursor write per PERSIST_EVERY_RECORDS records. A crash in between costs at most that
         // many duplicated publishes, which QoS 0 tolerates; a write per record costs a synchronous
-        // prefs file per packet on the thread that has to keep the USB port drained.
+        // prefs file per packet on the spool worker.
         if (unflushed >= PERSIST_EVERY_RECORDS) {
             flush()
             persistOffsets()
@@ -102,16 +89,15 @@ class MqttSpool(
         RandomAccessFile(file, "r").use { raf ->
             raf.seek(readOffset)
             var offset = readOffset
-            repeat(maxPackets) {
-                if (offset + 4 > limit) return@repeat
+            while (records.size < maxPackets && offset + 4 <= limit) {
                 val len = readIntLE(raf)
                 offset += 4
                 if (len <= 0 || len > MAX_PAYLOAD_LEN) throw IOException("Corrupt MQTT spool record length $len")
-                if (offset + len > limit) return@repeat
+                if (offset + len > limit) break
                 val payload = ByteArray(len)
                 raf.readFully(payload)
                 offset += len
-                records += Record(payload, offset)
+                records += Record(payload, fileBase + offset)
             }
         }
         return records
@@ -119,9 +105,12 @@ class MqttSpool(
 
     @Synchronized
     fun ack(nextOffset: Long, count: Int) {
-        if (count <= 0 || nextOffset <= readOffset) return
-        readOffset = nextOffset.coerceAtMost(file.length())
-        pending = (pending - count).coerceAtLeast(0L)
+        val localOffset = nextOffset - fileBase
+        if (count <= 0 || localOffset <= readOffset) return
+        val end = localOffset.coerceAtMost(file.length())
+        val stillPending = countRecords(readOffset, end)
+        readOffset = end
+        pending = (pending - stillPending).coerceAtLeast(0L)
         compactIfUseful()
         persistOffsets()
     }
@@ -137,6 +126,7 @@ class MqttSpool(
     fun clear() {
         closeStream()
         if (file.exists()) file.delete()
+        fileBase += writeOffset
         readOffset = 0
         writeOffset = 0
         pending = 0
@@ -211,7 +201,7 @@ class MqttSpool(
         // The cursor can only be moved over records that have reached the file, and the append stream
         // keeps the last few back. This flushes the bytes without disturbing [unflushed], which counts
         // something else: how long since the cursor was persisted.
-        runCatching { appendOut?.flush() }
+        appendOut?.flush()
         var dropped = 0L
         RandomAccessFile(file, "r").use { raf ->
             // Only what has reached the file can be measured, and the difference is at most the records
@@ -228,6 +218,7 @@ class MqttSpool(
         }
         if (dropped > 0) {
             capacityDropped += dropped
+            compactIfUseful()
             persistOffsets()
         }
     }
@@ -279,7 +270,9 @@ class MqttSpool(
                 input.copyTo(output, 64 * 1024)
             }
         }
-        if (!file.delete() || !tmp.renameTo(file)) throw IOException("Could not compact MQTT spool")
+        offsets.resetBeforeCompaction()
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        fileBase += readOffset
         readOffset = 0
         writeOffset = file.length()
         pending = countRecords(0, writeOffset)
@@ -290,8 +283,6 @@ class MqttSpool(
     }
 
     companion object {
-        private const val PREFS = "mqtt_spool"
-        private const val FILE_NAME = "mqtt-packet-spool.bin"
 
         /** The largest payload a record can carry; [append] refuses anything bigger. */
         const val MAX_PAYLOAD_LEN = 65_535

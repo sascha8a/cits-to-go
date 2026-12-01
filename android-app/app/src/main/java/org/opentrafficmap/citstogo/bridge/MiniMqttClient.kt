@@ -10,7 +10,6 @@ import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
-import javax.net.SocketFactory
 import javax.net.ssl.SSLSocketFactory
 
 class MiniMqttClient : Closeable {
@@ -53,12 +52,21 @@ class MiniMqttClient : Closeable {
         }
         val host = uri.host ?: throw IllegalArgumentException("MQTT host is empty")
         val port = if (uri.port > 0) uri.port else if (tls) 8883 else 1883
-        val factory: SocketFactory = if (tls) SSLSocketFactory.getDefault() else SocketFactory.getDefault()
-        val s = factory.createSocket(host, port)
+        val raw = java.net.Socket()
+        socket = raw
+        val s = try {
+            raw.connect(java.net.InetSocketAddress(host, port), 10_000)
+            raw.soTimeout = 15_000
+            if (tls) (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, host, port, true) else raw
+        } catch (e: Exception) {
+            runCatching { raw.close() }
+            socket = null
+            throw e
+        }
+        socket = s
         s.tcpNoDelay = true
         s.keepAlive = true
         s.soTimeout = 15_000
-        socket = s
         input = DataInputStream(s.getInputStream())
         output = BufferedOutputStream(s.getOutputStream(), 64 * 1024)
 

@@ -74,6 +74,10 @@ fun HomePage(
     )
     ConnectionDeviceList(devices, selectedDeviceName, connectionMode, status, onSelectDevice)
     HomeActions(status, onStart, onStop, onStartPcap, onStopPcap, onStartReplay, onStopReplay)
+    if (status.pcapPhase != "Stopped") Text("PCAP: ${status.pcapPhase}")
+    if (status.pcapError.isNotBlank()) Text(status.pcapError, color = MaterialTheme.colorScheme.error)
+    if (status.mqttError.isNotBlank()) Text(status.mqttError, color = MaterialTheme.colorScheme.error)
+    if (status.pcapDropped > 0) Text("PCAP frames lost: ${status.pcapDropped}", color = MaterialTheme.colorScheme.error)
     HomeMetrics(status, packetsPerSecond, onOpenDiscoveredStations)
 }
 
@@ -201,8 +205,13 @@ private fun HomeActions(
         stopping = status.running,
     )
     HomeActionButton(
-        label = if (status.pcapRecording) "Stop recording" else "Record PCAP",
-        enabled = status.pcapRecording || status.running,
+        label = when {
+            status.pcapPhase == "Armed" -> "Disarm recording"
+            status.pcapRecording -> "Stop recording"
+            !status.running -> "Arm PCAP recording"
+            else -> "Record PCAP"
+        },
+        enabled = status.pcapRecording || !status.replaying,
         onClick = if (status.pcapRecording) onStopPcap else onStartPcap,
         stopping = status.pcapRecording,
         actionColor = true,

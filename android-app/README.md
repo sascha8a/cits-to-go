@@ -1,5 +1,7 @@
 # CITS-to-go Android App
 
+Engine architecture: [implementation notes](ARCHITECTURE.md) · [verification](VERIFICATION.md) · [migration overview](ANDROID_ENGINE_MIGRATION.md).
+
 Android app for the **CITS-to-go** portable C-ITS receiver.
 
 The app reads and writes the bidirectional `CTG1` USB protocol, records

@@ -27,7 +27,7 @@ class PcapWriter(
      * signal strength and channel of the original capture rather than none at all.
      */
     @Synchronized
-    fun writePacket(packet: CitsPacket) {
+    fun writePacket(packet: CitsPacket, absoluteTimestampUs: Long? = null) {
         writeFrame(
             radioHeader = Radiotap.header(
                 RadioInformation(
@@ -38,7 +38,8 @@ class PcapWriter(
                 ),
             ),
             payload = packet.payload,
-            timestampUs = captureTimestampToUnixUs(packet.timestampUs),
+            timestampUs = absoluteTimestampUs
+                ?: if (packet.wallClockMs != null) packet.timestampUs else captureTimestampToUnixUs(packet.timestampUs),
             // The length the frame had on the air, so a frame trimmed by the receiver still replays
             // as the truncated frame it was.
             originalLength = packet.originalLength.coerceAtLeast(packet.payload.size),

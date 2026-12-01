@@ -31,13 +31,20 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
+import org.opentrafficmap.citstogo.data.SessionCommand
+import org.opentrafficmap.citstogo.data.SessionSnapshot
+import org.opentrafficmap.citstogo.ui.MainViewModel
 import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import java.security.SecureRandom
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -47,7 +54,6 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.delay
 import org.opentrafficmap.citstogo.bridge.AutoRecording
 import org.opentrafficmap.citstogo.bridge.BluetoothEnrollment
-import org.opentrafficmap.citstogo.bridge.BleDebugParameters
 import org.opentrafficmap.citstogo.bridge.BridgeStatus
 import org.opentrafficmap.citstogo.bridge.CitsBridgeService
 import org.opentrafficmap.citstogo.bridge.ConnectionMode
@@ -61,92 +67,168 @@ import org.opentrafficmap.citstogo.flashing.FirmwareFlashLog
 import org.opentrafficmap.citstogo.flashing.FirmwareFlashLogEntry
 import org.opentrafficmap.citstogo.flashing.FirmwareRelease
 import org.opentrafficmap.citstogo.flashing.formatFirmwareSize
-import org.opentrafficmap.citstogo.intersection.IntersectionDiagnostics
 import org.opentrafficmap.citstogo.intersection.IntersectionSnapshot
-import org.opentrafficmap.citstogo.intersection.IntersectionSnapshotList
-import org.opentrafficmap.citstogo.livemap.LiveMapSnapshot
 import org.opentrafficmap.citstogo.livemap.MapHistoryDays
 import org.opentrafficmap.citstogo.livemap.MapStationTimeout
-import org.opentrafficmap.citstogo.protocol.FirmwareStatistics
 import org.opentrafficmap.citstogo.bridge.ConnectionDiagnostics
 import org.opentrafficmap.citstogo.srem.SremProfile
 import org.opentrafficmap.citstogo.srem.estimateSremRequestTimeMs
-import org.opentrafficmap.citstogo.station.DiscoveredStation
-import org.opentrafficmap.citstogo.station.DiscoveredStationList
-import org.opentrafficmap.citstogo.station.StationDiscoveryStore
 import org.opentrafficmap.citstogo.station.StationTableState
 import org.opentrafficmap.citstogo.bridge.UsbCdcSerial
 import org.opentrafficmap.citstogo.update.CodebergAppUpdateChecker
 import org.opentrafficmap.citstogo.util.parcelableExtra
-import org.opentrafficmap.citstogo.util.serializableExtra
 
 class MainActivity : ComponentActivity(), SensorEventListener {
+    private val model: MainViewModel by viewModels {
+        MainViewModel.factory((application as CitsApplication).sessions)
+    }
     private lateinit var usbManager: UsbManager
     private lateinit var locationManager: LocationManager
     private lateinit var sensorManager: SensorManager
     private var accelerometer: Sensor? = null
-    private var startAfterPermission: UsbDevice? = null
-    private var enrollmentAfterPermission = false
-    private var enrollmentAfterBluetoothPermission = false
-    private var bluetoothEnrollmentRunning by mutableStateOf(false)
-    private var bluetoothEnrollmentMessage by mutableStateOf("")
-    private var bluetoothEnrollmentError by mutableStateOf(false)
+    private var startAfterPermission: UsbDevice?
+        get() = model.startAfterPermission
+        set(value) { model.startAfterPermission = value }
+    private var enrollmentAfterPermission: Boolean
+        get() = model.enrollmentAfterPermission
+        set(value) { model.enrollmentAfterPermission = value }
+    private var enrollmentAfterBluetoothPermission: Boolean
+        get() = model.enrollmentAfterBluetoothPermission
+        set(value) { model.enrollmentAfterBluetoothPermission = value }
+    private var bluetoothEnrollmentRunning: Boolean
+        get() = model.presentation.value.bluetoothEnrollmentRunning
+        set(value) { model.update { it.copy(bluetoothEnrollmentRunning = value) } }
+    private var bluetoothEnrollmentMessage: String
+        get() = model.presentation.value.bluetoothEnrollmentMessage
+        set(value) { model.update { it.copy(bluetoothEnrollmentMessage = value) } }
+    private var bluetoothEnrollmentError: Boolean
+        get() = model.presentation.value.bluetoothEnrollmentError
+        set(value) { model.update { it.copy(bluetoothEnrollmentError = value) } }
 
-    private val devices = mutableStateListOf<UsbDevice>()
-    private var selectedDeviceName by mutableStateOf<String?>(null)
-    private var connectionMode by mutableStateOf(ConnectionMode.USB)
-    private var status by mutableStateOf(BridgeStatus())
-    private var discoveredStations by mutableStateOf<List<DiscoveredStation>>(emptyList())
-    private var stationTableState by mutableStateOf(StationTableState.DEFAULT)
-    private var mqttUri by mutableStateOf("")
-    private var mqttEnabled by mutableStateOf(true)
-    private var nodeId by mutableStateOf("")
-    private var maxQueueLength by mutableStateOf("")
-    private var maxQueueAgeSeconds by mutableStateOf("")
-    private var logLine by mutableStateOf("")
-    private var intersectionSnapshot by mutableStateOf<IntersectionSnapshot?>(null)
-    private var intersectionSnapshots by mutableStateOf<List<IntersectionSnapshot>>(emptyList())
-    private var intersectionSortMode by mutableStateOf(IntersectionSortMode.FirstReceived)
-    private var liveMapSnapshot by mutableStateOf<LiveMapSnapshot?>(null)
-    private var mapStationTimeoutSeconds by mutableStateOf(MapStationTimeout.DEFAULT_SECONDS)
-    private var roadSideUnits by mutableStateOf<List<DiscoveredStation>>(emptyList())
-    private var mapHistoryShown by mutableStateOf(false)
-    private var mapHistoryDays by mutableStateOf(MapHistoryDays.ALL)
-    private var currentPosition by mutableStateOf<DevicePosition?>(null)
-    private var sremProfile by mutableStateOf(SremProfile.PEDESTRIAN)
-    private var vehicleDimensions by mutableStateOf<Map<SremProfile, VehicleDimensions>>(emptyMap())
-    private var camIntervalMs by mutableStateOf(CitsBridgeService.DEFAULT_CAM_INTERVAL_MS.toString())
-    private var camRandomizationEnabled by mutableStateOf(true)
-    private var camRandomizationIntervalSeconds by mutableStateOf(
-        (CitsBridgeService.DEFAULT_CAM_RANDOMIZATION_INTERVAL_MS / 1000).toString(),
-    )
-    private var txApproved by mutableStateOf(false)
-    private var debugMenuEnabled by mutableStateOf(false)
-    private var themeMode by mutableStateOf(ThemeMode.System)
-    private var displayAlwaysOnEnabled by mutableStateOf(false)
-    private var batteryOptimizationIgnored by mutableStateOf(true)
-    private var stationDiscoveryNotificationEnabled by mutableStateOf(true)
-    private var appUpdateNotificationEnabled by mutableStateOf(true)
-    private var autoConnectOnPluginEnabled by mutableStateOf(false)
-    private var autoRecordOnPluginEnabled by mutableStateOf(false)
+    private var devices: List<UsbDevice>
+        get() = model.presentation.value.devices
+        set(value) { model.update { it.copy(devices = value) } }
+    private var selectedDeviceName: String?
+        get() = model.presentation.value.selectedDeviceName
+        set(value) { model.update { it.copy(selectedDeviceName = value) } }
+    private var connectionMode: ConnectionMode
+        get() = model.presentation.value.connectionMode
+        set(value) { model.update { it.copy(connectionMode = value) } }
+    private val status: BridgeStatus get() = model.session.value.status
+    private var stationTableState: StationTableState
+        get() = model.presentation.value.stationTableState
+        set(value) { model.update { it.copy(stationTableState = value) } }
+    private var mqttUri: String
+        get() = model.presentation.value.mqttUri
+        set(value) { model.update { it.copy(mqttUri = value) } }
+    private var mqttEnabled: Boolean
+        get() = model.presentation.value.mqttEnabled
+        set(value) { model.update { it.copy(mqttEnabled = value) } }
+    private var nodeId: String
+        get() = model.presentation.value.nodeId
+        set(value) { model.update { it.copy(nodeId = value) } }
+    private var maxQueueLength: String
+        get() = model.presentation.value.maxQueueLength
+        set(value) { model.update { it.copy(maxQueueLength = value) } }
+    private var maxQueueAgeSeconds: String
+        get() = model.presentation.value.maxQueueAgeSeconds
+        set(value) { model.update { it.copy(maxQueueAgeSeconds = value) } }
+    private var logLine: String
+        get() = model.presentation.value.logLine
+        set(value) { model.update { it.copy(logLine = value) } }
+    private var intersectionSortMode: IntersectionSortMode
+        get() = model.presentation.value.intersectionSortMode
+        set(value) { model.update { it.copy(intersectionSortMode = value) } }
+    private var mapStationTimeoutSeconds: Int
+        get() = model.presentation.value.mapStationTimeoutSeconds
+        set(value) { model.update { it.copy(mapStationTimeoutSeconds = value) } }
+    private var mapHistoryShown: Boolean
+        get() = model.presentation.value.mapHistoryShown
+        set(value) { model.update { it.copy(mapHistoryShown = value) } }
+    private var mapHistoryDays: Int
+        get() = model.presentation.value.mapHistoryDays
+        set(value) { model.update { it.copy(mapHistoryDays = value) } }
+    private var currentPosition: DevicePosition?
+        get() = model.presentation.value.currentPosition
+        set(value) { model.update { it.copy(currentPosition = value) } }
+    private var sremProfile: SremProfile
+        get() = model.presentation.value.sremProfile
+        set(value) { model.update { it.copy(sremProfile = value) } }
+    private var vehicleDimensions: Map<SremProfile, VehicleDimensions>
+        get() = model.presentation.value.vehicleDimensions
+        set(value) { model.update { it.copy(vehicleDimensions = value) } }
+    private var camIntervalMs: String
+        get() = model.presentation.value.camIntervalMs
+        set(value) { model.update { it.copy(camIntervalMs = value) } }
+    private var camRandomizationEnabled: Boolean
+        get() = model.presentation.value.camRandomizationEnabled
+        set(value) { model.update { it.copy(camRandomizationEnabled = value) } }
+    private var camRandomizationIntervalSeconds: String
+        get() = model.presentation.value.camRandomizationIntervalSeconds
+        set(value) { model.update { it.copy(camRandomizationIntervalSeconds = value) } }
+    private var txApproved: Boolean
+        get() = model.presentation.value.txApproved
+        set(value) { model.update { it.copy(txApproved = value) } }
+    private var debugMenuEnabled: Boolean
+        get() = model.presentation.value.debugMenuEnabled
+        set(value) { model.update { it.copy(debugMenuEnabled = value) } }
+    private var themeMode: ThemeMode
+        get() = model.presentation.value.themeMode
+        set(value) { model.update { it.copy(themeMode = value) } }
+    private var displayAlwaysOnEnabled: Boolean
+        get() = model.presentation.value.displayAlwaysOnEnabled
+        set(value) { model.update { it.copy(displayAlwaysOnEnabled = value) } }
+    private var batteryOptimizationIgnored: Boolean
+        get() = model.presentation.value.batteryOptimizationIgnored
+        set(value) { model.update { it.copy(batteryOptimizationIgnored = value) } }
+    private var stationDiscoveryNotificationEnabled: Boolean
+        get() = model.presentation.value.stationDiscoveryNotificationEnabled
+        set(value) { model.update { it.copy(stationDiscoveryNotificationEnabled = value) } }
+    private var appUpdateNotificationEnabled: Boolean
+        get() = model.presentation.value.appUpdateNotificationEnabled
+        set(value) { model.update { it.copy(appUpdateNotificationEnabled = value) } }
+    private var autoConnectOnPluginEnabled: Boolean
+        get() = model.presentation.value.autoConnectOnPluginEnabled
+        set(value) { model.update { it.copy(autoConnectOnPluginEnabled = value) } }
+    private var autoRecordOnPluginEnabled: Boolean
+        get() = model.presentation.value.autoRecordOnPluginEnabled
+        set(value) { model.update { it.copy(autoRecordOnPluginEnabled = value) } }
     /** Tree URI of the folder an automatic PCAP is named in, or null while none was chosen. */
-    private var autoRecordFolderUri by mutableStateOf<String?>(null)
+    private var autoRecordFolderUri: String?
+        get() = model.presentation.value.autoRecordFolderUri
+        set(value) { model.update { it.copy(autoRecordFolderUri = value) } }
     /**
      * Recording choice of a plug-in start waiting for the USB permission answer; null when no automatic
      * start is waiting. The prompt ends in [usbPermissionReceiver], which has no other way to learn
      * whether the start it carries was asked for by a plug-in.
      */
-    private var autoStartRecordAfterPermission: Boolean? = null
-    private var txApprovalPromptState by mutableStateOf(TxApprovalPromptState.Hidden)
-    private var enableCamAfterPermission = false
+    private var autoStartRecordAfterPermission: Boolean?
+        get() = model.autoStartRecordAfterPermission
+        set(value) { model.autoStartRecordAfterPermission = value }
+    private var txApprovalPromptState: TxApprovalPromptState
+        get() = model.presentation.value.txApprovalPromptState
+        set(value) { model.update { it.copy(txApprovalPromptState = value) } }
+    private var enableCamAfterPermission: Boolean
+        get() = model.enableCamAfterPermission
+        set(value) { model.enableCamAfterPermission = value }
     private var wantsIntersectionLocation = false
     private var intersectionLocationActive = false
     private var lastShakeElapsedMs = 0L
-    private var firmwareRelease: FirmwareRelease? = null
-    private var customFirmwareUri: Uri? = null
-    private var releaseLookupRunning = false
-    private var flashAfterPermission = false
-    private var flashAfterStop = false
+    private var firmwareRelease: FirmwareRelease?
+        get() = model.firmwareRelease
+        set(value) { model.firmwareRelease = value }
+    private var customFirmwareUri: Uri?
+        get() = model.customFirmwareUri
+        set(value) { model.customFirmwareUri = value }
+    private var releaseLookupRunning: Boolean
+        get() = model.releaseLookupRunning
+        set(value) { model.releaseLookupRunning = value }
+    private var flashAfterPermission: Boolean
+        get() = model.flashAfterPermission
+        set(value) { model.flashAfterPermission = value }
+    private var flashAfterStop: Boolean
+        get() = model.flashAfterStop
+        set(value) { model.flashAfterStop = value }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val flashStopTimeout = Runnable {
         if (!flashAfterStop) return@Runnable
@@ -157,8 +239,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             message = "Could not stop the receiver. Stop it on the Home page and retry.",
         )
     }
-    private var flashingState by mutableStateOf(FirmwareFlashingState.initial(BuildConfig.VERSION_NAME))
-    private var flashingLog by mutableStateOf<List<FirmwareFlashLogEntry>>(emptyList())
+    private var flashingState: FirmwareFlashingState
+        get() = model.presentation.value.flashingState
+        set(value) { model.update { it.copy(flashingState = value) } }
+    private var flashingLog: List<FirmwareFlashLogEntry>
+        get() = model.presentation.value.flashingLog
+        set(value) { model.update { it.copy(flashingLog = value) } }
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -286,72 +372,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
     }
 
-    private val statusReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != CitsBridgeService.ACTION_STATUS) return
-            status = BridgeStatus(
-                running = intent.getBooleanExtra(CitsBridgeService.EXTRA_RUNNING, false),
-                usbState = intent.getStringExtra(CitsBridgeService.EXTRA_USB_STATE).orEmpty(),
-                mqttState = intent.getStringExtra(CitsBridgeService.EXTRA_MQTT_STATE).orEmpty(),
-                nodeId = intent.getStringExtra(CitsBridgeService.EXTRA_NODE_ID).orEmpty(),
-                packetTopic = intent.getStringExtra(CitsBridgeService.EXTRA_PACKET_TOPIC).orEmpty(),
-                packets = intent.getLongExtra(CitsBridgeService.EXTRA_PACKETS, 0),
-                mqttPublished = intent.getLongExtra(CitsBridgeService.EXTRA_MQTT_PUBLISHED, 0),
-                mqttQueued = intent.getLongExtra(CitsBridgeService.EXTRA_MQTT_QUEUED, 0),
-                mqttDropped = intent.getLongExtra(CitsBridgeService.EXTRA_MQTT_DROPPED, 0),
-                pcapRecording = intent.getBooleanExtra(CitsBridgeService.EXTRA_PCAP_RECORDING, false),
-                pcapPackets = intent.getLongExtra(CitsBridgeService.EXTRA_PCAP_PACKETS, 0),
-                replaying = intent.getBooleanExtra(CitsBridgeService.EXTRA_REPLAYING, false),
-                replayPackets = intent.getLongExtra(CitsBridgeService.EXTRA_REPLAY_PACKETS, 0),
-                discoveredDevices = intent.getLongExtra(CitsBridgeService.EXTRA_DISCOVERED_DEVICES, 0),
-                truncated = intent.getLongExtra(CitsBridgeService.EXTRA_TRUNCATED, 0),
-                transportDropped = intent.getLongExtra(CitsBridgeService.EXTRA_TRANSPORT_DROPPED, 0),
-                protocolErrors = intent.getLongExtra(CitsBridgeService.EXTRA_PROTOCOL_ERRORS, 0),
-                txRequested = intent.getLongExtra(CitsBridgeService.EXTRA_TX_REQUESTED, 0),
-                txSuccessful = intent.getLongExtra(CitsBridgeService.EXTRA_TX_SUCCESSFUL, 0),
-                txFailed = intent.getLongExtra(CitsBridgeService.EXTRA_TX_FAILED, 0),
-                camEnabled = intent.getBooleanExtra(CitsBridgeService.EXTRA_CAM_ENABLED, false),
-                camSent = intent.getLongExtra(CitsBridgeService.EXTRA_CAM_SENT, 0),
-                firmwareStatistics = intent.serializableExtra<FirmwareStatistics>(CitsBridgeService.EXTRA_FIRMWARE_STATISTICS),
-                bleDebugParameters = intent.serializableExtra<BleDebugParameters>(CitsBridgeService.EXTRA_BLE_DEBUG_PARAMETERS),
-                intersectionDiagnostics = intent.serializableExtra<IntersectionDiagnostics>(CitsBridgeService.EXTRA_INTERSECTION_DIAGNOSTICS),
-                lastSremState = intent.getStringExtra(CitsBridgeService.EXTRA_SREM_STATE).orEmpty(),
-                lastSremSummary = intent.getStringExtra(CitsBridgeService.EXTRA_SREM_SUMMARY).orEmpty(),
-                lastSremRequestId = intent.getIntExtra(CitsBridgeService.EXTRA_SREM_REQUEST_ID, -1),
-                lastSremIntersectionId = intent.getIntExtra(CitsBridgeService.EXTRA_SREM_INTERSECTION_ID, -1),
-                lastSremInboundLaneId = intent.getIntExtra(CitsBridgeService.EXTRA_SREM_INBOUND_LANE_ID, -1),
-                lastSremOutboundLaneId = intent.getIntExtra(CitsBridgeService.EXTRA_SREM_OUTBOUND_LANE_ID, -1),
-                lastSremUpdatedAtMs = intent.getLongExtra(CitsBridgeService.EXTRA_SREM_UPDATED_AT_MS, 0L),
-                lastTxSummary = intent.getStringExtra(CitsBridgeService.EXTRA_LAST_TX).orEmpty(),
-                lastPacketSummary = intent.getStringExtra(CitsBridgeService.EXTRA_LAST_PACKET).orEmpty(),
-                lastError = intent.getStringExtra(CitsBridgeService.EXTRA_LAST_ERROR).orEmpty(),
-            )
-            intent.getStringExtra(CitsBridgeService.EXTRA_LOG)?.let { logLine = it }
-            intent.serializableExtra<DiscoveredStationList>(CitsBridgeService.EXTRA_DISCOVERED_STATIONS)?.let {
-                discoveredStations = it.stations
-            }
-            intent.serializableExtra<DiscoveredStationList>(CitsBridgeService.EXTRA_ROAD_SIDE_UNITS)?.let {
-                roadSideUnits = it.stations
-            }
-            intent.serializableExtra<IntersectionSnapshotList>(CitsBridgeService.EXTRA_INTERSECTION_SNAPSHOTS)?.let {
-                intersectionSnapshots = it.snapshots
-                intersectionSnapshot = it.snapshots.firstOrNull()
-            }
-            intent.serializableExtra<IntersectionSnapshot>(CitsBridgeService.EXTRA_INTERSECTION_SNAPSHOT)?.let {
-                intersectionSnapshot = it
-                if (intersectionSnapshots.isEmpty()) intersectionSnapshots = listOf(it)
-            }
-            intent.serializableExtra<LiveMapSnapshot>(CitsBridgeService.EXTRA_LIVE_MAP_SNAPSHOT)?.let {
-                liveMapSnapshot = it
-            }
-            if (flashAfterStop && !status.running && !status.replaying) {
-                flashAfterStop = false
-                mainHandler.removeCallbacks(flashStopTimeout)
-                logFlash(ActivityLevel.INFO, "Receiver stopped. Continuing flash.")
-                connectedEspressifDevice()?.let(::ensureFlashUsbPermission) ?: run {
-                    logFlash(ActivityLevel.ERROR, "Cannot flash: no ESP32-C5 is connected.")
-                    updateFlashingDeviceState()
-                }
+    private fun onSessionChanged(snapshot: SessionSnapshot) {
+        if (flashAfterStop && !snapshot.status.running && !snapshot.status.replaying) {
+            flashAfterStop = false
+            mainHandler.removeCallbacks(flashStopTimeout)
+            logFlash(ActivityLevel.INFO, "Receiver stopped. Continuing flash.")
+            connectedEspressifDevice()?.let(::ensureFlashUsbPermission) ?: run {
+                logFlash(ActivityLevel.ERROR, "Cannot flash: no ESP32-C5 is connected.")
+                updateFlashingDeviceState()
             }
         }
     }
@@ -363,79 +391,69 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
         accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val prefs = getSharedPreferences(CitsBridgeService.PREFS, MODE_PRIVATE)
-        connectionMode = ConnectionMode.fromWireValue(prefs.getString(PREF_CONNECTION_MODE, null))
-        txApproved = prefs.getBoolean(CitsBridgeService.PREF_TX_APPROVED, false)
-        debugMenuEnabled = prefs.getBoolean(CitsBridgeService.PREF_DEBUG_MENU_ENABLED, false)
-        themeMode = ThemeMode.fromPreference(prefs.getString(PREF_THEME_MODE, null))
-        displayAlwaysOnEnabled = prefs.getBoolean(PREF_DISPLAY_ALWAYS_ON, false)
+        if (!model.initialized) {
+            connectionMode = ConnectionMode.fromWireValue(prefs.getString(PREF_CONNECTION_MODE, null))
+            txApproved = prefs.getBoolean(CitsBridgeService.PREF_TX_APPROVED, false)
+            debugMenuEnabled = prefs.getBoolean(CitsBridgeService.PREF_DEBUG_MENU_ENABLED, false)
+            themeMode = ThemeMode.fromPreference(prefs.getString(PREF_THEME_MODE, null))
+            displayAlwaysOnEnabled = prefs.getBoolean(PREF_DISPLAY_ALWAYS_ON, false)
+            stationDiscoveryNotificationEnabled = prefs.getBoolean(CitsBridgeService.PREF_NOTIFY_STATION_DISCOVERY, true)
+            appUpdateNotificationEnabled = prefs.getBoolean(CitsBridgeService.PREF_NOTIFY_APP_UPDATE, true)
+            autoConnectOnPluginEnabled = prefs.getBoolean(PREF_AUTO_CONNECT_ON_PLUGIN, false)
+            autoRecordOnPluginEnabled = prefs.getBoolean(PREF_AUTO_RECORD_ON_PLUGIN, false)
+            // A folder the user moved or removed cannot be written to; treat it as none and ask for a new one.
+            autoRecordFolderUri = prefs.getString(PREF_AUTO_RECORD_FOLDER, null)?.takeIf { AutoRecording.isTreeUri(it) }
+            intersectionSortMode = IntersectionSortMode.fromPreference(
+                prefs.getString(PREF_INTERSECTION_SORT_MODE, null),
+            )
+            stationTableState = StationTableState.decode(prefs.getString(PREF_STATION_TABLE_STATE, null))
+            mapStationTimeoutSeconds = MapStationTimeout.clamp(
+                prefs.getInt(PREF_MAP_STATION_TIMEOUT_S, MapStationTimeout.DEFAULT_SECONDS),
+            )
+            mapHistoryShown = prefs.getBoolean(PREF_MAP_HISTORY_SHOWN, false)
+            mapHistoryDays = MapHistoryDays.clamp(prefs.getInt(PREF_MAP_HISTORY_DAYS, MapHistoryDays.ALL))
+            mqttUri = prefs.getString(CitsBridgeService.PREF_MQTT_URI, CitsBridgeService.DEFAULT_MQTT_URI).orEmpty()
+            mqttEnabled = prefs.getBoolean(CitsBridgeService.PREF_MQTT_ENABLED, true)
+            nodeId = prefs.getString(CitsBridgeService.PREF_NODE_ID, null) ?: createAndStoreNodeId()
+            maxQueueLength = prefs.getInt(
+                CitsBridgeService.PREF_MQTT_MAX_QUEUE_LENGTH,
+                CitsBridgeService.DEFAULT_MQTT_MAX_QUEUE_LENGTH,
+            ).toString()
+            maxQueueAgeSeconds = formatQueueAgeSeconds(
+                prefs.getLong(
+                    CitsBridgeService.PREF_MQTT_MAX_QUEUE_AGE_MS,
+                    CitsBridgeService.DEFAULT_MQTT_MAX_QUEUE_AGE_MS,
+                ),
+            )
+            sremProfile = SremProfile.fromPreferenceCode(
+                when {
+                    prefs.contains(CitsBridgeService.PREF_VEHICLE_TYPE) ->
+                        prefs.getInt(CitsBridgeService.PREF_VEHICLE_TYPE, SremProfile.PEDESTRIAN.preferenceCode)
+                    prefs.contains(CitsBridgeService.PREF_SREM_PROFILE) ->
+                        prefs.getInt(CitsBridgeService.PREF_SREM_PROFILE, SremProfile.PEDESTRIAN.preferenceCode)
+                    else -> prefs.getInt(
+                        CitsBridgeService.PREF_CAM_STATION_TYPE,
+                        SremProfile.PEDESTRIAN.preferenceCode,
+                    )
+                },
+            )
+            vehicleDimensions = SremProfile.entries.associateWith { loadVehicleDimensions(prefs, it) }
+            // A stress interval survives a restart only while the debug menu is still on; off, the
+            // bridge loads the same value up at the standard floor, and the page must not claim it.
+            camIntervalMs = CamInterval.clamp(
+                prefs.getInt(CitsBridgeService.PREF_CAM_INTERVAL_MS, CitsBridgeService.DEFAULT_CAM_INTERVAL_MS),
+                debugMenuEnabled,
+            ).toString()
+            camRandomizationEnabled = prefs.getBoolean(CitsBridgeService.PREF_CAM_RANDOMIZE_MAC, true)
+            camRandomizationIntervalSeconds = (prefs.getInt(
+                CitsBridgeService.PREF_CAM_RANDOMIZATION_INTERVAL_MS,
+                CitsBridgeService.DEFAULT_CAM_RANDOMIZATION_INTERVAL_MS,
+            ) / 1_000).toString()
+            model.initialized = true
+        }
         applyDisplayAlwaysOn()
         batteryOptimizationIgnored = isIgnoringBatteryOptimizations()
-        stationDiscoveryNotificationEnabled = prefs.getBoolean(CitsBridgeService.PREF_NOTIFY_STATION_DISCOVERY, true)
-        appUpdateNotificationEnabled = prefs.getBoolean(CitsBridgeService.PREF_NOTIFY_APP_UPDATE, true)
-        autoConnectOnPluginEnabled = prefs.getBoolean(PREF_AUTO_CONNECT_ON_PLUGIN, false)
-        autoRecordOnPluginEnabled = prefs.getBoolean(PREF_AUTO_RECORD_ON_PLUGIN, false)
-        // A folder the user moved or removed cannot be written to; treat it as none and ask for a new one.
-        autoRecordFolderUri = prefs.getString(PREF_AUTO_RECORD_FOLDER, null)?.takeIf { AutoRecording.isTreeUri(it) }
-        intersectionSortMode = IntersectionSortMode.fromPreference(
-            prefs.getString(PREF_INTERSECTION_SORT_MODE, null),
-        )
-        stationTableState = StationTableState.decode(prefs.getString(PREF_STATION_TABLE_STATE, null))
-        // Show the stored discovery table even before the bridge service publishes its own snapshot.
-        val storedStations = StationDiscoveryStore().apply {
-            restore(prefs.getString(CitsBridgeService.PREF_DISCOVERED_STATIONS, null))
-        }
-        discoveredStations = storedStations.snapshot(DiscoveredStationList.BROADCAST_LIMIT)
-        roadSideUnits = storedStations.roadSideUnits()
-        mapStationTimeoutSeconds = MapStationTimeout.clamp(
-            prefs.getInt(PREF_MAP_STATION_TIMEOUT_S, MapStationTimeout.DEFAULT_SECONDS),
-        )
-        mapHistoryShown = prefs.getBoolean(PREF_MAP_HISTORY_SHOWN, false)
-        mapHistoryDays = MapHistoryDays.clamp(prefs.getInt(PREF_MAP_HISTORY_DAYS, MapHistoryDays.ALL))
-        mqttUri = prefs.getString(CitsBridgeService.PREF_MQTT_URI, CitsBridgeService.DEFAULT_MQTT_URI).orEmpty()
-        mqttEnabled = prefs.getBoolean(CitsBridgeService.PREF_MQTT_ENABLED, true)
-        nodeId = prefs.getString(CitsBridgeService.PREF_NODE_ID, null) ?: createAndStoreNodeId()
-        maxQueueLength = prefs.getInt(
-            CitsBridgeService.PREF_MQTT_MAX_QUEUE_LENGTH,
-            CitsBridgeService.DEFAULT_MQTT_MAX_QUEUE_LENGTH,
-        ).toString()
-        maxQueueAgeSeconds = formatQueueAgeSeconds(
-            prefs.getLong(
-                CitsBridgeService.PREF_MQTT_MAX_QUEUE_AGE_MS,
-                CitsBridgeService.DEFAULT_MQTT_MAX_QUEUE_AGE_MS,
-            ),
-        )
-        sremProfile = SremProfile.fromPreferenceCode(
-            when {
-                prefs.contains(CitsBridgeService.PREF_VEHICLE_TYPE) ->
-                    prefs.getInt(CitsBridgeService.PREF_VEHICLE_TYPE, SremProfile.PEDESTRIAN.preferenceCode)
-                prefs.contains(CitsBridgeService.PREF_SREM_PROFILE) ->
-                    prefs.getInt(CitsBridgeService.PREF_SREM_PROFILE, SremProfile.PEDESTRIAN.preferenceCode)
-                else -> prefs.getInt(
-                    CitsBridgeService.PREF_CAM_STATION_TYPE,
-                    SremProfile.PEDESTRIAN.preferenceCode,
-                )
-            },
-        )
-        vehicleDimensions = SremProfile.entries.associateWith { loadVehicleDimensions(prefs, it) }
-        // A stress interval survives a restart only while the debug menu is still on; off, the
-        // bridge loads the same value up at the standard floor, and the page must not claim it.
-        camIntervalMs = CamInterval.clamp(
-            prefs.getInt(CitsBridgeService.PREF_CAM_INTERVAL_MS, CitsBridgeService.DEFAULT_CAM_INTERVAL_MS),
-            debugMenuEnabled,
-        ).toString()
-        camRandomizationEnabled = prefs.getBoolean(CitsBridgeService.PREF_CAM_RANDOMIZE_MAC, true)
-        camRandomizationIntervalSeconds = (prefs.getInt(
-            CitsBridgeService.PREF_CAM_RANDOMIZATION_INTERVAL_MS,
-            CitsBridgeService.DEFAULT_CAM_RANDOMIZATION_INTERVAL_MS,
-        ) / 1_000).toString()
-        status = status.copy(
-            discoveredDevices = prefs.getStringSet(CitsBridgeService.PREF_DISCOVERED_MAC_ADDRESSES, emptySet())
-                ?.size
-                ?.toLong()
-                ?: 0L,
-        )
         registerReceiverCompat(usbPermissionReceiver, IntentFilter(CitsBridgeService.ACTION_USB_PERMISSION))
-        registerReceiverCompat(statusReceiver, IntentFilter(CitsBridgeService.ACTION_STATUS))
         registerReceiverCompat(usbDeviceReceiver, IntentFilter().apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
@@ -445,32 +463,41 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         refreshDevices()
         selectedDeviceName = selectedDeviceName ?: devices.firstOrNull()?.deviceName
         if (savedInstanceState == null) autoStartOnPlugIn(intent)
+        if (flashAfterStop) mainHandler.postDelayed(flashStopTimeout, FLASH_STOP_TIMEOUT_MS)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                model.session.collect(::onSessionChanged)
+            }
+        }
         setContent {
-            CitsTheme(themeMode = themeMode) {
+            val state by model.uiState.collectAsStateWithLifecycle()
+            val presentation = state.presentation
+            val session = state.session
+            CitsTheme(themeMode = presentation.themeMode) {
                 CitsApp(
-                    devices = devices.toList(),
-                    selectedDeviceName = selectedDeviceName,
+                    devices = presentation.devices,
+                    selectedDeviceName = presentation.selectedDeviceName,
                     onSelectDevice = { selectedDeviceName = it },
-                    connectionMode = connectionMode,
+                    connectionMode = presentation.connectionMode,
                     onConnectionModeChange = {
                         connectionMode = it
                         getSharedPreferences(CitsBridgeService.PREFS, MODE_PRIVATE).edit()
                             .putString(PREF_CONNECTION_MODE, it.wireValue)
                             .apply()
                     },
-                    mqttUri = mqttUri,
+                    mqttUri = presentation.mqttUri,
                     onMqttUriChange = { mqttUri = it },
-                    mqttEnabled = mqttEnabled,
+                    mqttEnabled = presentation.mqttEnabled,
                     onMqttEnabledChange = ::updateMqttEnabled,
-                    nodeId = nodeId,
+                    nodeId = presentation.nodeId,
                     onNodeIdChange = { nodeId = it },
-                    maxQueueLength = maxQueueLength,
+                    maxQueueLength = presentation.maxQueueLength,
                     onMaxQueueLengthChange = { maxQueueLength = it },
-                    maxQueueAgeSeconds = maxQueueAgeSeconds,
+                    maxQueueAgeSeconds = presentation.maxQueueAgeSeconds,
                     onMaxQueueAgeSecondsChange = { maxQueueAgeSeconds = it },
-                    status = status,
-                    discoveredStations = discoveredStations,
-                    stationTableState = stationTableState,
+                    status = session.status,
+                    discoveredStations = session.stations.stations,
+                    stationTableState = presentation.stationTableState,
                     onStationTableStateChange = ::updateStationTableState,
                     onStationColumnWidthChange = { column, width ->
                         // Live preview while dragging; the value is stored when the finger lifts.
@@ -478,31 +505,22 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     },
                     onStationColumnWidthChangeFinished = ::persistStationTableState,
                     onClearDiscoveredStations = { includeRoadSideUnits ->
-                        // Clear locally right away; the service confirms with its next status.
-                        if (includeRoadSideUnits) {
-                            discoveredStations = emptyList()
-                            roadSideUnits = emptyList()
-                        } else {
-                            discoveredStations = discoveredStations.filter { it.roadSideUnit }
-                        }
-                        sendServiceIntent(CitsBridgeService.ACTION_CLEAR_DISCOVERED_STATIONS) {
-                            putExtra(CitsBridgeService.EXTRA_INCLUDE_ROAD_SIDE_UNITS, includeRoadSideUnits)
-                        }
+                        model.dispatch(SessionCommand.ClearStations(includeRoadSideUnits))
                     },
-                    logLine = logLine,
-                    intersectionSnapshots = intersectionSnapshots.ifEmpty { listOfNotNull(intersectionSnapshot) },
-                    liveMapSnapshot = liveMapSnapshot,
-                    mapStationTimeoutSeconds = mapStationTimeoutSeconds,
-                    roadSideUnits = roadSideUnits,
-                    mapHistoryShown = mapHistoryShown,
+                    logLine = presentation.logLine,
+                    intersectionSnapshots = session.intersections,
+                    liveMapSnapshot = session.map,
+                    mapStationTimeoutSeconds = presentation.mapStationTimeoutSeconds,
+                    roadSideUnits = session.stations.roadSideUnits,
+                    mapHistoryShown = presentation.mapHistoryShown,
                     onMapHistoryShownChange = ::updateMapHistoryShown,
-                    mapHistoryDays = mapHistoryDays,
-                    intersectionSortMode = intersectionSortMode,
+                    mapHistoryDays = presentation.mapHistoryDays,
+                    intersectionSortMode = presentation.intersectionSortMode,
                     onIntersectionSortModeChange = ::updateIntersectionSortMode,
-                    currentPosition = currentPosition,
-                    bluetoothEnrollmentRunning = bluetoothEnrollmentRunning,
-                    bluetoothEnrollmentMessage = bluetoothEnrollmentMessage,
-                    bluetoothEnrollmentError = bluetoothEnrollmentError,
+                    currentPosition = presentation.currentPosition,
+                    bluetoothEnrollmentRunning = presentation.bluetoothEnrollmentRunning,
+                    bluetoothEnrollmentMessage = presentation.bluetoothEnrollmentMessage,
+                    bluetoothEnrollmentError = presentation.bluetoothEnrollmentError,
                     onRefresh = ::refreshDevices,
                     onEnrollBluetooth = ::requestBluetoothEnrollment,
                     onStart = ::requestConnectionThenStart,
@@ -511,19 +529,19 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onStopPcap = ::stopPcap,
                     onStartReplay = ::chooseReplayFile,
                     onStopReplay = ::stopReplay,
-                    camIntervalMs = camIntervalMs,
+                    camIntervalMs = presentation.camIntervalMs,
                     onCamIntervalChange = { camIntervalMs = it },
-                    camRandomizationEnabled = camRandomizationEnabled,
+                    camRandomizationEnabled = presentation.camRandomizationEnabled,
                     onCamRandomizationEnabledChange = { camRandomizationEnabled = it },
-                    camRandomizationIntervalSeconds = camRandomizationIntervalSeconds,
+                    camRandomizationIntervalSeconds = presentation.camRandomizationIntervalSeconds,
                     onCamRandomizationIntervalChange = { camRandomizationIntervalSeconds = it },
                     onConfigureCam = ::configureCam,
-                    sremProfile = sremProfile,
+                    sremProfile = presentation.sremProfile,
                     onSelectVehicleProfile = ::selectVehicleProfile,
-                    vehicleDimensions = vehicleDimensions,
+                    vehicleDimensions = presentation.vehicleDimensions,
                     onSaveVehicleDimensions = ::saveVehicleDimensions,
-                    txApproved = txApproved,
-                    debugMenuEnabled = debugMenuEnabled,
+                    txApproved = presentation.txApproved,
+                    debugMenuEnabled = presentation.debugMenuEnabled,
                     onDebugMenuEnabledChange = { enabled ->
                         debugMenuEnabled = enabled
                         getSharedPreferences(CitsBridgeService.PREFS, MODE_PRIVATE).edit()
@@ -536,14 +554,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                             if (status.camEnabled) configureCam(true)
                         }
                     },
-                    themeMode = themeMode,
+                    themeMode = presentation.themeMode,
                     onThemeModeChange = { mode ->
                         themeMode = mode
                         getSharedPreferences(CitsBridgeService.PREFS, MODE_PRIVATE).edit()
                             .putString(PREF_THEME_MODE, mode.name)
                             .apply()
                     },
-                    displayAlwaysOnEnabled = displayAlwaysOnEnabled,
+                    displayAlwaysOnEnabled = presentation.displayAlwaysOnEnabled,
                     onDisplayAlwaysOnEnabledChange = { enabled ->
                         displayAlwaysOnEnabled = enabled
                         getSharedPreferences(CitsBridgeService.PREFS, MODE_PRIVATE).edit()
@@ -551,38 +569,38 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                             .apply()
                         applyDisplayAlwaysOn()
                     },
-                    batteryOptimizationIgnored = batteryOptimizationIgnored,
+                    batteryOptimizationIgnored = presentation.batteryOptimizationIgnored,
                     onOpenBatteryOptimizationSettings = ::openBatteryOptimizationSettings,
-                    stationDiscoveryNotificationEnabled = stationDiscoveryNotificationEnabled,
+                    stationDiscoveryNotificationEnabled = presentation.stationDiscoveryNotificationEnabled,
                     onStationDiscoveryNotificationChange = { enabled ->
                         stationDiscoveryNotificationEnabled = enabled
                         getSharedPreferences(CitsBridgeService.PREFS, MODE_PRIVATE).edit()
                             .putBoolean(CitsBridgeService.PREF_NOTIFY_STATION_DISCOVERY, enabled)
                             .apply()
                     },
-                    appUpdateNotificationEnabled = appUpdateNotificationEnabled,
+                    appUpdateNotificationEnabled = presentation.appUpdateNotificationEnabled,
                     onAppUpdateNotificationChange = { enabled ->
                         appUpdateNotificationEnabled = enabled
                         getSharedPreferences(CitsBridgeService.PREFS, MODE_PRIVATE).edit()
                             .putBoolean(CitsBridgeService.PREF_NOTIFY_APP_UPDATE, enabled)
                             .apply()
                     },
-                    autoConnectOnPluginEnabled = autoConnectOnPluginEnabled,
+                    autoConnectOnPluginEnabled = presentation.autoConnectOnPluginEnabled,
                     onAutoConnectOnPluginChange = ::updateAutoConnectOnPlugin,
-                    autoRecordOnPluginEnabled = autoRecordOnPluginEnabled,
+                    autoRecordOnPluginEnabled = presentation.autoRecordOnPluginEnabled,
                     onAutoRecordOnPluginChange = ::updateAutoRecordOnPlugin,
                     // Empty until a folder was chosen; the Settings page then says what it means.
-                    autoRecordFolderLabel = AutoRecording.folderLabel(autoRecordFolderUri),
+                    autoRecordFolderLabel = AutoRecording.folderLabel(presentation.autoRecordFolderUri),
                     onChooseAutoRecordFolder = ::chooseAutoRecordFolder,
-                    txApprovalPromptState = txApprovalPromptState,
+                    txApprovalPromptState = presentation.txApprovalPromptState,
                     onGrantTxApproval = ::grantTxApproval,
                     onDismissTxApproval = { txApprovalPromptState = TxApprovalPromptState.Hidden },
                     onFinishTxApproval = { txApprovalPromptState = TxApprovalPromptState.Hidden },
                     onRevokeTxApproval = ::revokeTxApproval,
                     onSendSrem = ::sendSrem,
                     onIntersectionLocationActiveChange = ::setIntersectionLocationActive,
-                    flashingState = flashingState,
-                    flashingLog = flashingLog,
+                    flashingState = presentation.flashingState,
+                    flashingLog = presentation.flashingLog,
                     onFlashingPageActive = ::setFlashingPageActive,
                     onRetryFirmwareRelease = { loadReleaseList(force = true) },
                     onSelectFirmwareRelease = ::selectFirmwareRelease,
@@ -616,7 +634,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         // The bridge asks once for the USB grant a sleeping phone can cost it, and it cannot show that
         // prompt from the background. Coming back to the foreground is the first moment it can, and the
         // status the bridge answers with replaces whatever this screen remembered from the sleep.
-        if (status.running) sendServiceIntent(CitsBridgeService.ACTION_RECONNECT)
+        if (status.running) model.dispatch(SessionCommand.Reconnect)
         batteryOptimizationIgnored = isIgnoringBatteryOptimizations()
         if (!txApproved) startTxShakeDetection()
         if (wantsIntersectionLocation) {
@@ -634,7 +652,6 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         stopIntersectionLocationUpdates()
         mainHandler.removeCallbacks(flashStopTimeout)
         runCatching { unregisterReceiver(usbPermissionReceiver) }
-        runCatching { unregisterReceiver(statusReceiver) }
         runCatching { unregisterReceiver(usbDeviceReceiver) }
         super.onDestroy()
     }
@@ -662,9 +679,13 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         if (result.resultCode != RESULT_OK) return
         val data = result.data ?: return
         val uri = data.data ?: return
-        val flags = data.flags and
-            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+        val read = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0
+        val write = data.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0
+        if (read || write) {
+            val flags = (if (read) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                (if (write) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+        }
         onUriSelected(uri)
     }
 
@@ -1037,7 +1058,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         )
         flashAfterStop = true
         mainHandler.postDelayed(flashStopTimeout, FLASH_STOP_TIMEOUT_MS)
-        sendServiceIntent(CitsBridgeService.ACTION_STOP)
+        model.dispatch(SessionCommand.Stop)
     }
 
     private fun ensureFlashUsbPermission(device: UsbDevice) {
@@ -1214,25 +1235,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun startBridge(autoStartRecord: Boolean? = null) {
         saveSettings()
-        val intent = Intent(this, CitsBridgeService::class.java)
-            .setAction(
-                if (autoStartRecord == null) CitsBridgeService.ACTION_START else CitsBridgeService.ACTION_AUTO_START,
-            )
-            .putExtra(CitsBridgeService.EXTRA_CONNECTION_MODE, connectionMode.wireValue)
-            .putExtra(CitsBridgeService.EXTRA_DEVICE_NAME, selectedDeviceName.orEmpty())
-            .putExtra(CitsBridgeService.EXTRA_MQTT_URI, mqttUri)
-            .putExtra(CitsBridgeService.EXTRA_MQTT_ENABLED, mqttEnabled)
-            .putExtra(CitsBridgeService.EXTRA_NODE_ID, nodeId)
-            .putExtra(CitsBridgeService.EXTRA_MQTT_MAX_QUEUE_LENGTH, parseMaxQueueLength(maxQueueLength))
-            .putExtra(CitsBridgeService.EXTRA_MQTT_MAX_QUEUE_AGE_MS, parseMaxQueueAgeMs(maxQueueAgeSeconds))
-        if (autoStartRecord == true) {
-            intent.putExtra(CitsBridgeService.EXTRA_AUTO_PCAP_TREE_URI, autoRecordFolderUri.orEmpty())
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+        model.startCapture(autoStartRecord)
     }
 
     private fun stopBridge() {
-        sendServiceIntent(CitsBridgeService.ACTION_STOP)
+        model.dispatch(SessionCommand.Stop)
     }
 
     private fun choosePcapFile() {
@@ -1245,15 +1252,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         createPcapLauncher.launch(intent)
     }
 
-    private fun startPcap(uri: Uri) {
-        val intent = Intent(this, CitsBridgeService::class.java)
-            .setAction(CitsBridgeService.ACTION_START_PCAP)
-            .putExtra(CitsBridgeService.EXTRA_PCAP_URI, uri.toString())
-        startService(intent)
-    }
+    private fun startPcap(uri: Uri) { model.dispatch(SessionCommand.Record(uri.toString())) }
 
     private fun stopPcap() {
-        sendServiceIntent(CitsBridgeService.ACTION_STOP_PCAP)
+        model.dispatch(SessionCommand.StopRecording)
     }
 
     private fun chooseReplayFile() {
@@ -1266,18 +1268,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun startReplay(uri: Uri) {
         saveSettings()
-        val intent = Intent(this, CitsBridgeService::class.java)
-            .setAction(CitsBridgeService.ACTION_START_REPLAY)
-            .putExtra(CitsBridgeService.EXTRA_PCAP_URI, uri.toString())
-            .putExtra(CitsBridgeService.EXTRA_MQTT_URI, mqttUri)
-            .putExtra(CitsBridgeService.EXTRA_NODE_ID, nodeId)
-            .putExtra(CitsBridgeService.EXTRA_MQTT_MAX_QUEUE_LENGTH, parseMaxQueueLength(maxQueueLength))
-            .putExtra(CitsBridgeService.EXTRA_MQTT_MAX_QUEUE_AGE_MS, parseMaxQueueAgeMs(maxQueueAgeSeconds))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+        model.replay(uri.toString())
     }
 
     private fun stopReplay() {
-        sendServiceIntent(CitsBridgeService.ACTION_STOP_REPLAY)
+        model.dispatch(SessionCommand.StopReplay)
     }
 
     private fun configureCam(enabled: Boolean) {
@@ -1309,18 +1304,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             ?.toInt()
             ?: CitsBridgeService.DEFAULT_CAM_RANDOMIZATION_INTERVAL_MS
         camRandomizationIntervalSeconds = (randomizationIntervalMs / 1_000).toString()
-        sendServiceIntent(CitsBridgeService.ACTION_CONFIGURE_CAM) {
-            putExtra(CitsBridgeService.EXTRA_CAM_ENABLED, enabled)
-            putExtra(CitsBridgeService.EXTRA_CAM_STATION_TYPE, sremProfile.stationType.code)
-            putExtra(CitsBridgeService.EXTRA_CAM_INTERVAL_MS, interval)
-            putExtra(CitsBridgeService.EXTRA_CAM_RANDOMIZE_MAC, camRandomizationEnabled)
-            putExtra(CitsBridgeService.EXTRA_CAM_RANDOMIZATION_INTERVAL_MS, randomizationIntervalMs)
-            // The stored or default size; a cyclist sends only its trailer, a pedestrian nothing.
-            val dimensions = VehicleDimensions.of(sremProfile, vehicleDimensions)
-            putExtra(CitsBridgeService.EXTRA_CAM_VEHICLE_LENGTH_DM, dimensions.lengthDm ?: 0)
-            putExtra(CitsBridgeService.EXTRA_CAM_VEHICLE_WIDTH_DM, dimensions.widthDm ?: 0)
-            putExtra(CitsBridgeService.EXTRA_CAM_TRAILER, dimensions.trailer.code)
-        }
+        model.dispatch(SessionCommand.ConfigureCam(enabled, sremProfile.stationType, interval,
+            camRandomizationEnabled, randomizationIntervalMs, VehicleDimensions.of(sremProfile, vehicleDimensions)))
     }
 
     /** The stored size of [profile], else its defaults. Every save writes all three keys, also for a cyclist. */
@@ -1373,22 +1358,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             logLine = "SREM requires a fresh location"
             return
         }
-        sendServiceIntent(CitsBridgeService.ACTION_SEND_SREM) {
-            map.key.region?.let { putExtra(CitsBridgeService.EXTRA_SREM_REGION, it) }
-            putExtra(CitsBridgeService.EXTRA_SREM_INTERSECTION_ID, map.key.id)
-            putExtra(CitsBridgeService.EXTRA_SREM_INBOUND_LANE_ID, inboundLaneId)
-            putExtra(CitsBridgeService.EXTRA_SREM_OUTBOUND_LANE_ID, outboundLaneId)
-            putExtra(CitsBridgeService.EXTRA_SREM_LATITUDE_E7, position.latitudeE7)
-            putExtra(CitsBridgeService.EXTRA_SREM_LONGITUDE_E7, position.longitudeE7)
-            putExtra(CitsBridgeService.EXTRA_SREM_POSITION_TIME_MS, position.timeMs)
-            putExtra(CitsBridgeService.EXTRA_SREM_HEADING, position.heading)
-            putExtra(CitsBridgeService.EXTRA_SREM_POSITION_ACCURATE, position.accuracyM != null)
-            putExtra(CitsBridgeService.EXTRA_SREM_PROFILE, sremProfile.preferenceCode)
-            putExtra(
-                CitsBridgeService.EXTRA_SREM_PACKAGE_REQUEST_TIME_MS,
-                sremPackageRequestTimeMs(map, inboundLaneId, position, sremProfile, nowMs),
-            )
-        }
+        model.dispatch(SessionCommand.SendSrem(map.key.region, map.key.id, inboundLaneId, outboundLaneId,
+            position.latitudeE7, position.longitudeE7, position.timeMs,
+            sremPackageRequestTimeMs(map, inboundLaneId, position, sremProfile, nowMs),
+            position.heading, position.accuracyM != null, sremProfile.preferenceCode))
         logLine = "SREM request submitted"
     }
 
@@ -1409,7 +1382,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             .putBoolean(CitsBridgeService.PREF_TX_APPROVED, false)
             .apply()
         if (status.running || status.camEnabled) {
-            sendServiceIntent(CitsBridgeService.ACTION_REVOKE_TX_APPROVAL)
+            model.dispatch(SessionCommand.RevokeTxApproval)
         }
         startTxShakeDetection()
         logLine = "TX approval revoked"
@@ -1525,12 +1498,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun startIntersectionLocationUpdates() {
         if (!hasLocationPermission() || intersectionLocationActive) return
-        var requestedProvider = false
-        runCatching {
-            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { provider ->
-                runCatching { locationManager.getLastKnownLocation(provider) }
-                    .getOrNull()
-                    ?.let { updateCurrentPosition(it) }
+        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            try {
+                locationManager.getLastKnownLocation(provider)?.let(::updateCurrentPosition)
                 if (locationManager.isProviderEnabled(provider)) {
                     locationManager.requestLocationUpdates(
                         provider,
@@ -1539,15 +1509,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         intersectionLocationListener,
                         Looper.getMainLooper(),
                     )
-                    requestedProvider = true
+                    intersectionLocationActive = true
                 }
+            } catch (e: SecurityException) {
+                logLine = "Location unavailable: ${e.message}"
+            } catch (e: IllegalArgumentException) {
+                logLine = "Location unavailable: ${e.message}"
             }
-        }.onFailure {
-            logLine = "Location unavailable: ${it.message}"
-            return
         }
-        intersectionLocationActive = requestedProvider
-        if (!requestedProvider) {
+        if (!intersectionLocationActive) {
             logLine = "Location provider disabled; position marker unavailable"
         }
     }
@@ -1572,20 +1542,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    private fun sendServiceIntent(action: String, configure: Intent.() -> Unit = {}) {
-        val intent = Intent(this, CitsBridgeService::class.java).setAction(action).apply(configure)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && action == CitsBridgeService.ACTION_START) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
-        }
-    }
-
     private fun refreshDevices() {
         val logger = java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.USB.Discovery")
         logger.fine("Refreshing USB inventory; previous selection=$selectedDeviceName USB host=${packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)}")
-        devices.clear()
-        devices.addAll(usbManager.deviceList.values.sortedWith(compareByDescending<UsbDevice> { it.vendorId == 0x303A }.thenBy { it.deviceName }))
+        devices = usbManager.deviceList.values.sortedWith(compareByDescending<UsbDevice> { it.vendorId == 0x303A }.thenBy { it.deviceName })
         if (selectedDeviceName == null || devices.none { it.deviceName == selectedDeviceName }) {
             selectedDeviceName = devices.firstOrNull()?.deviceName
         }
@@ -1628,25 +1588,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
      * CAM only reception tests do not need a restart. The value is read again on the next start.
      */
     private fun updateMqttEnabled(enabled: Boolean) {
-        mqttEnabled = enabled
         getSharedPreferences(CitsBridgeService.PREFS, MODE_PRIVATE).edit()
             .putBoolean(CitsBridgeService.PREF_MQTT_ENABLED, enabled)
             .apply()
-        if (status.running) {
-            sendServiceIntent(CitsBridgeService.ACTION_SET_MQTT_ENABLED) {
-                putExtra(CitsBridgeService.EXTRA_MQTT_ENABLED, enabled)
-            }
-        }
+        model.setMqttEnabled(enabled)
     }
 
-    private fun parseMaxQueueLength(value: String): Int =
-        value.trim().toIntOrNull()?.coerceAtLeast(1) ?: CitsBridgeService.DEFAULT_MQTT_MAX_QUEUE_LENGTH
+    private fun parseMaxQueueLength(value: String): Int = model.parseMaxQueueLength(value)
 
-    private fun parseMaxQueueAgeMs(value: String): Long =
-        value.trim().toDoubleOrNull()
-            ?.takeIf { it.isFinite() }
-            ?.let { (it * 1_000.0).roundToLong().coerceAtLeast(0L) }
-            ?: CitsBridgeService.DEFAULT_MQTT_MAX_QUEUE_AGE_MS
+    private fun parseMaxQueueAgeMs(value: String): Long = model.parseMaxQueueAgeMs(value)
 
     private fun formatQueueAgeSeconds(ageMs: Long): String {
         if (ageMs % 1_000L == 0L) return (ageMs / 1_000L).toString()

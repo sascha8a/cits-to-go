@@ -6,6 +6,7 @@ import org.opentrafficmap.citstogo.logging.AppLogging
 import java.util.logging.Logger
 
 class CitsApplication : Application() {
+    internal val sessions by lazy { org.opentrafficmap.citstogo.data.AndroidSessionRepository(this) }
     override fun onCreate() {
         super.onCreate()
         AppLogging.install()

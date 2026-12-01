@@ -1,10 +1,11 @@
 package org.opentrafficmap.citstogo.intersection
 
 import java.io.File
+import org.junit.Assume.assumeTrue
 
 /**
- * Reads the recorded field captures that live in the repository root, so decoding tests can run
- * against frames a real receiver captured over the air instead of hand-built ones.
+ * Reads optional local field captures, which are excluded from Git. Set FIELD_PCAP_DIR
+ * to run against a specific fixture directory and require its captures to be present.
  */
 object FieldCaptures {
     /** Road-side units sending SPATEM, MAPEM and DENM, plus one passenger car CAM. */
@@ -12,11 +13,17 @@ object FieldCaptures {
 
     /** The IEEE 802.11 frames of [fileName], exactly as they were captured. */
     fun frames(fileName: String = INTERSECTION_AND_CAM): List<ByteArray> {
-        val pcap = listOf(
-            File("../$fileName"),
-            File("../../$fileName"),
-            File(fileName),
-        ).first { it.exists() }
+        val fixtureDirectory = System.getenv("FIELD_PCAP_DIR")?.takeIf { it.isNotBlank() }
+        val pcap = if (fixtureDirectory != null) {
+            File(fixtureDirectory, fileName).also {
+                check(it.isFile) { "Missing field capture: ${it.absolutePath}" }
+            }
+        } else {
+            val local = listOf(File("../../$fileName"), File("../$fileName"), File(fileName))
+                .firstOrNull { it.isFile }
+            assumeTrue("Optional field capture $fileName is missing; set FIELD_PCAP_DIR to supply it", local != null)
+            checkNotNull(local)
+        }
         val bytes = pcap.readBytes()
         require(intLE(bytes, 0) == 0xA1B2C3D4.toInt()) { "Not a little-endian pcap: $fileName" }
         var offset = 24

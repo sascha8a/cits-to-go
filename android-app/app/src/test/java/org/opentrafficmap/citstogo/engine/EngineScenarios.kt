@@ -1,0 +1,200 @@
+package org.opentrafficmap.citstogo.engine
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.*
+import org.opentrafficmap.citstogo.bridge.CtgByteTransport
+import org.opentrafficmap.citstogo.bridge.PcapReader
+import org.opentrafficmap.citstogo.bridge.MqttSpool
+import org.opentrafficmap.citstogo.bridge.SpoolOffsets
+import org.opentrafficmap.citstogo.protocol.CitsPacket
+
+internal object EngineScenarios {
+    private val usb = SourceSession(1, FrameSource.USB)
+    private val replay = SourceSession(2, FrameSource.PCAP)
+    private fun frame(n: Long, token: SourceSession = usb, direction: FrameDirection = FrameDirection.RECEIVED) =
+        EngineFrame(token, CitsPacket(n, 1_700_000_000_000_000L, 5900, -42, 0, 0, 0, 3, 3,
+            byteArrayOf(1, 2, n.toByte())), 1_700_000_000_000L, direction)
+
+    fun routing() {
+        val observed = mutableListOf<EngineFrame>()
+        val recorded = mutableListOf<EngineFrame>()
+        val published = mutableListOf<EngineFrame>()
+        val graph = FrameGraph(FrameSink { observed.add(it) })
+        graph.setRecorder(FrameSink { recorded.add(it) })
+        graph.setPublisher(FrameSink { published.add(it) })
+        graph.activate(usb)
+        check(graph.emit(frame(1)))
+        check(graph.emit(frame(3)))
+        check(graph.emit(frame(4, direction = FrameDirection.TRANSMITTED)))
+        check(graph.stats().gaps == 1L)
+        check(observed.size == 2 && recorded.size == 3 && published.size == 3)
+        graph.activate(replay)
+        check(!graph.emit(frame(5)))
+        check(graph.emit(frame(1, replay)))
+        check(observed.size == 3 && recorded.size == 3 && published.size == 3)
+        graph.activate(replay, recordReplay = true, publishReplay = true)
+        check(graph.emit(frame(2, replay)))
+        check(recorded.size == 4 && published.size == 4)
+        graph.deactivate()
+        check(!graph.emit(frame(3, replay)))
+    }
+
+    fun overflow() {
+        for (dropOldest in listOf(true, false)) {
+            val mailbox = FrameMailbox(2, dropOldest)
+            check(mailbox.offer(frame(1)))
+            check(mailbox.offer(frame(2)))
+            check(mailbox.offer(frame(3)) == dropOldest)
+            check(mailbox.dropped() == 1L)
+            check(mailbox.poll()!!.packet.sequence == if (dropOldest) 2L else 1L)
+            check(mailbox.poll()!!.packet.sequence == if (dropOldest) 3L else 2L)
+            check(mailbox.poll() == null)
+        }
+    }
+
+    fun recordingAndReplay() = runBlocking {
+        val bytes = ByteArrayOutputStream()
+        val node = RecorderNode(this, { bytes }, { _, error -> error(error) })
+        for (n in 1L..20L) node.offer(frame(n))
+        node.close()
+        check(node.state().written == 20L && node.state().error == null && !node.state().active)
+        val reader = PcapReader(ByteArrayInputStream(bytes.toByteArray()))
+        for (n in 1L..20L) {
+            val packet = reader.nextFrame()!!
+            check(packet.payload.contentEquals(frame(n).packet.payload))
+            check(packet.timestampUs == frame(n).packet.timestampUs)
+            check(packet.rssiDbm == -42 && packet.frequencyMhz == 5900)
+        }
+        check(reader.nextFrame() == null)
+        val frames = mutableListOf<EngineFrame>()
+        val done = CompletableDeferred<Exception?>()
+        val replayNode = ReplayNode(this, replay, { ByteArrayInputStream(bytes.toByteArray()) },
+            { System.nanoTime() / 1000 }, { 1_700_000_000_000L }, { frames.add(it) }, { _, error -> done.complete(error) })
+        replayNode.start()
+        check(withTimeout(3000) { done.await() } == null)
+        check(frames.size == 20 && frames.all { it.session == replay && it.packet.timestampUs == frame(1).packet.timestampUs })
+        replayNode.close()
+
+        val copy = ByteArrayOutputStream()
+        val recording = RecorderNode(this, { copy }, { _, error -> error(error) })
+        val fromPcap = frame(1, replay, FrameDirection.UNKNOWN)
+        // Epoch timestamps from early captures must not be interpreted as firmware ticks.
+        val earlyTimestamp = 42_000_123L
+        recording.offer(fromPcap.copy(packet = fromPcap.packet.copy(timestampUs = earlyTimestamp)))
+        recording.close()
+        check(PcapReader(ByteArrayInputStream(copy.toByteArray())).nextFrame()?.timestampUs == earlyTimestamp)
+    }
+
+    fun recorderFailure() = runBlocking {
+        val failed = CompletableDeferred<String>()
+        val node = RecorderNode(this, { throw IOException("unavailable document") }, { _, error -> failed.complete(error) })
+        check(withTimeout(3000) { failed.await() }.contains("unavailable document"))
+        node.close()
+        check(node.state().phase == "Failed" && node.state().error != null && !node.state().active)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun recorderReplacementWaitsForFinalization() = runBlocking {
+        val flushing = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val stream = object : ByteArrayOutputStream() {
+            override fun flush() {
+                flushing.countDown()
+                check(release.await(3, TimeUnit.SECONDS))
+            }
+        }
+        val first = RecorderNode(this, { stream }, { _, error -> error(error) })
+        first.offer(frame(1))
+        val finalization = first.finish()
+        try {
+            check(flushing.await(3, TimeUnit.SECONDS))
+            val openedReplacement = AtomicBoolean(false)
+            val replacement = RecorderNode(
+                this, { openedReplacement.set(true); ByteArrayOutputStream() }, { _, error -> error(error) },
+                dispatcher = Dispatchers.Unconfined, previousFinalization = finalization,
+            )
+            check(!openedReplacement.get())
+            replacement.offer(frame(2))
+            val replacementFinalization = replacement.finish()
+            release.countDown()
+            withTimeout(3_000) { replacementFinalization.join() }
+            check(openedReplacement.get() && replacement.state().written == 1L)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    fun spoolOverflowDuringPublish() {
+        val directory = java.nio.file.Files.createTempDirectory("spool-test").toFile()
+        try {
+            val file = java.io.File(directory, "spool")
+            val offsets = object : SpoolOffsets {
+                var offset = 0L
+                override fun load() = offset
+                override fun save(readOffset: Long) { offset = readOffset }
+            }
+            MqttSpool(file, offsets, maxRecords = 3).use { spool ->
+                for (n in 1..3) spool.append(byteArrayOf(n.toByte()))
+                val batch = spool.readBatch(2)
+                check(batch.size == 2)
+                // The independent spool worker can evict part of an in-flight batch.
+                spool.append(byteArrayOf(4))
+                check(spool.capacityDrops() == 1L)
+                spool.ack(batch.last().nextOffset, batch.size)
+                check(spool.pendingCount() == 2L)
+                check(spool.readBatch(10).map { it.payload.single().toInt() } == listOf(3, 4))
+            }
+            MqttSpool(file, offsets).use { check(it.pendingCount() == 2L) }
+
+            val compactingFile = java.io.File(directory, "compacting-spool")
+            MqttSpool(compactingFile, offsets, maxRecords = 3).use { spool ->
+                // Cross the compaction threshold while part of the batch is still pending.
+                for (n in 1..20) spool.append(ByteArray(60_000) { n.toByte() })
+                val batch = spool.readBatch(2)
+                check(batch.map { it.payload.first().toInt() } == listOf(18, 19))
+                spool.append(ByteArray(60_000) { 21 })
+                check(compactingFile.length() == 3 * 60_004L)
+                spool.ack(batch.last().nextOffset, batch.size)
+                check(spool.pendingCount() == 2L)
+                check(spool.readBatch(10).map { it.payload.first().toInt() } == listOf(20, 21))
+            }
+            MqttSpool(compactingFile, offsets).use { check(it.pendingCount() == 2L) }
+        } finally { directory.deleteRecursively() }
+    }
+
+    fun cancelOpeningConnection() = runBlocking {
+        val entered = CountDownLatch(1)
+        val closed = AtomicBoolean(false)
+        val ready = AtomicBoolean(false)
+        val transport = object : CtgByteTransport {
+            override fun description() = "fake"
+            override fun read(buffer: ByteArray, timeoutMs: Int) = 0
+            override fun writeAll(buffer: ByteArray, timeoutMs: Int) = Unit
+            override fun close() { closed.set(true) }
+        }
+        val node = ConnectionNode(this, usb, { transport }, {
+            entered.countDown()
+            Thread.sleep(30_000)
+        }, { System.nanoTime() / 1_000_000 }, { 0L }, { ready.set(true) }, { _, _ -> }, {}, { _, _ -> }, { _, _ -> }, { _, _ -> })
+        node.connect()
+        check(entered.await(3, TimeUnit.SECONDS))
+        node.close()
+        check(closed.get() && !ready.get() && node.connectedTransport == null)
+    }
+}
+
+fun main() {
+    val cases = listOf("routing and generation fencing" to EngineScenarios::routing,
+        "bounded queue overflow and ordering" to EngineScenarios::overflow,
+        "recorder drain, PCAP round trip and replay EOF" to EngineScenarios::recordingAndReplay,
+        "recorder failure" to EngineScenarios::recorderFailure,
+        "recorder replacement during finalization" to EngineScenarios::recorderReplacementWaitsForFinalization,
+        "cancel opening transport" to EngineScenarios::cancelOpeningConnection,
+        "MQTT spool concurrent eviction and recovery" to EngineScenarios::spoolOverflowDuringPublish)
+    for ((name, run) in cases) { run(); println("PASS: $name") }
+}
