@@ -44,15 +44,13 @@ import org.opentrafficmap.citstogo.util.recordingLabel
 import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.srem.SremProfile
 import org.opentrafficmap.citstogo.bridge.ConnectionMode
+import org.opentrafficmap.citstogo.ui.HomeUiState
 
 @Composable
-fun HomePage(
-    devices: List<UsbDevice>,
-    selectedDeviceName: String?,
+internal fun HomePage(
+    state: HomeUiState,
     onSelectDevice: (String) -> Unit,
-    connectionMode: ConnectionMode,
     onConnectionModeChange: (ConnectionMode) -> Unit,
-    status: SessionRuntime,
     onRefresh: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -61,21 +59,20 @@ fun HomePage(
     onStartReplay: () -> Unit,
     onStopReplay: () -> Unit,
     onOpenDiscoveredStations: () -> Unit,
-    vehicleProfile: SremProfile?,
-    vehicleProfileTrailer: Boolean,
     onOpenVehicleProfile: () -> Unit,
 ) {
+    val status = state.runtime
     val packetsPerSecond = rememberPacketRate(status.capture.packets, status.source.active)
     HomeStatusBanner(status)
-    vehicleProfile?.let { HomeVehicleProfile(it, vehicleProfileTrailer, status.tx.camEnabled, onOpenVehicleProfile) }
+    state.vehicleProfile?.let { HomeVehicleProfile(it, state.reportsTrailer, status.tx.camEnabled, onOpenVehicleProfile) }
     Text("Connection", fontSize = 20.sp, fontWeight = FontWeight.Medium)
     ConnectionTabs(
-        selectedMode = connectionMode,
+        selectedMode = state.connectionMode,
         locked = status.source.active,
         onModeChange = onConnectionModeChange,
         onRefresh = onRefresh,
     )
-    ConnectionDeviceList(devices, selectedDeviceName, connectionMode, status, onSelectDevice)
+    ConnectionDeviceList(state.devices, state.selectedDeviceName, state.connectionMode, status, onSelectDevice)
     HomeActions(status, onStart, onStop, onStartPcap, onStopPcap, onStartReplay, onStopReplay)
     LocalContext.current.recordingLabel(status.recording)?.let { Text(it) }
     status.recording.writer.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

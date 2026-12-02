@@ -731,19 +731,6 @@ private data class ConfettiPiece(
     val color: Color,
 )
 
-internal fun activityLevelFor(message: String): ActivityLevel {
-    val lower = message.lowercase()
-    return when {
-        "error" in lower || "failed" in lower || "denied" in lower || "disconnected" in lower -> ActivityLevel.ERROR
-        "warning" in lower || "truncated" in lower || "waiting" in lower || "required" in lower -> ActivityLevel.WARN
-        else -> ActivityLevel.INFO
-    }
-}
-
-internal fun humanizeActivityMessage(message: String): String = message
-    .removePrefix("Packet #")
-    .let { if (it != message && it.firstOrNull()?.isDigit() == true) "Packet #$it" else message }
-
 private fun formatLastPacketSummary(summary: String): String = summary
     .replace(" 0MHz", " — MHz")
     .replace(" 0dBm", " — dBm")

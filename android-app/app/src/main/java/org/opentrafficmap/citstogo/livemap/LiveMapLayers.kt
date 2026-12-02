@@ -46,16 +46,6 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
-/** A marker as the feature under a tap identifies it. */
-sealed interface MarkerRef {
-    data class Station(val stationId: Long) : MarkerRef
-    data class Denm(val id: String) : MarkerRef
-    data class RoadSideUnit(val macAddress: String) : MarkerRef
-
-    /** The pin of a station that the map was asked to show. */
-    data class Focus(val macAddress: String) : MarkerRef
-}
-
 /** The GeoJSON features of the map layers. Plain GeoJSON, so that JVM tests cover it. */
 object LiveMapFeatures {
     const val STATION_ID = "stationId"
@@ -147,6 +137,27 @@ object LiveMapFeatures {
             feature.getStringProperty(STATION_ID).toLongOrNull()?.let { MarkerRef.Station(it) }
         feature.hasNonNullValueForProperty(MAC_ADDRESS) -> MarkerRef.RoadSideUnit(feature.getStringProperty(MAC_ADDRESS))
         else -> null
+    }
+}
+
+internal data class MapLayerFeatures(
+    val history: FeatureCollection,
+    val traces: FeatureCollection,
+    val zones: FeatureCollection,
+    val stations: FeatureCollection,
+    val denms: FeatureCollection,
+    val focus: FeatureCollection,
+) {
+    companion object {
+        fun build(liveMap: LiveMap, roadSideUnits: List<RoadSideUnitMarker>, focus: FocusMarker?) =
+            MapLayerFeatures(
+                LiveMapFeatures.roadSideUnits(roadSideUnits),
+                LiveMapFeatures.denmTraces(liveMap.denms),
+                LiveMapFeatures.denmZones(liveMap.denms),
+                LiveMapFeatures.stations(liveMap.stations),
+                LiveMapFeatures.denms(liveMap.denms),
+                LiveMapFeatures.focus(focus),
+            )
     }
 }
 
@@ -276,15 +287,15 @@ object LiveMapLayers {
         )
     }
 
-    fun update(style: Style, liveMap: LiveMap, roadSideUnits: List<RoadSideUnitMarker>, focus: FocusMarker?) {
+    internal fun update(style: Style, features: MapLayerFeatures) {
         // A style that a newer one replaced must not be touched.
         if (!style.isFullyLoaded) return
-        style.getSourceAs<GeoJsonSource>(ROAD_SIDE_UNITS)?.setGeoJson(LiveMapFeatures.roadSideUnits(roadSideUnits))
-        style.getSourceAs<GeoJsonSource>(DENM_TRACES)?.setGeoJson(LiveMapFeatures.denmTraces(liveMap.denms))
-        style.getSourceAs<GeoJsonSource>(DENM_ZONES)?.setGeoJson(LiveMapFeatures.denmZones(liveMap.denms))
-        style.getSourceAs<GeoJsonSource>(STATIONS)?.setGeoJson(LiveMapFeatures.stations(liveMap.stations))
-        style.getSourceAs<GeoJsonSource>(DENMS)?.setGeoJson(LiveMapFeatures.denms(liveMap.denms))
-        style.getSourceAs<GeoJsonSource>(FOCUS)?.setGeoJson(LiveMapFeatures.focus(focus))
+        style.getSourceAs<GeoJsonSource>(ROAD_SIDE_UNITS)?.setGeoJson(features.history)
+        style.getSourceAs<GeoJsonSource>(DENM_TRACES)?.setGeoJson(features.traces)
+        style.getSourceAs<GeoJsonSource>(DENM_ZONES)?.setGeoJson(features.zones)
+        style.getSourceAs<GeoJsonSource>(STATIONS)?.setGeoJson(features.stations)
+        style.getSourceAs<GeoJsonSource>(DENMS)?.setGeoJson(features.denms)
+        style.getSourceAs<GeoJsonSource>(FOCUS)?.setGeoJson(features.focus)
     }
 
     /**

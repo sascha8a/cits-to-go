@@ -5,28 +5,70 @@ import android.content.Intent
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.opentrafficmap.citstogo.CitsApplication
-import org.opentrafficmap.citstogo.cam.CamInterval
+import org.opentrafficmap.citstogo.data.SessionCommand
 import org.opentrafficmap.citstogo.data.SessionIntentCodec
+import org.opentrafficmap.citstogo.engine.ForegroundResources
 import org.opentrafficmap.citstogo.engine.SessionEngine
+import org.opentrafficmap.citstogo.engine.SessionRunQueue
 
 /** Android lifecycle adapter; all session work and mutable state belong to SessionEngine. */
 class CitsBridgeService : Service() {
-    private lateinit var engine: SessionEngine
-    private lateinit var handler: Handler
+    private sealed interface Event {
+        data class Command(val command: SessionCommand, val startId: Int) : Event
+        data object TaskRemoved : Event
+    }
+
+    private val events = Channel<Event>(Channel.UNLIMITED)
+    @Volatile private var stopping = false
 
     override fun onCreate() {
         super.onCreate()
-        handler = Handler(runtime.looper)
-        engine = SessionEngine(this, handler, (application as CitsApplication).sessions)
-        handler.post {
-            try { engine.initialize() } catch (e: Exception) { engine.initializationFailed(e) }
+        val handler = Handler(runtime.looper)
+        val app = application as CitsApplication
+        runs.launch(CoroutineScope(handler.asCoroutineDispatcher())) {
+            if (stopping) return@launch
+            val engine = SessionEngine(
+                handler, app.sessions, app.settings, app.stationHistory, ForegroundResources(this),
+                AndroidSessionTransports(app), AndroidPcapDocuments(app.contentResolver), AndroidCamLocation(app),
+            )
+            try {
+                val (history, spool) = withContext(Dispatchers.IO) {
+                    app.stationHistory.restore() to runCatching { openAndroidMqttSpool(app) }
+                }
+                if (stopping) {
+                    withContext(Dispatchers.IO) { runCatching { spool.getOrNull()?.close() } }
+                    return@launch
+                }
+                engine.initialize(history, spool)
+            } catch (e: Exception) {
+                engine.destroy(initializationError = e)
+                return@launch
+            }
+            try {
+                for (event in events) {
+                    if (stopping) break
+                    when (event) {
+                        is Event.Command -> engine.handle(event.command, event.startId)
+                        Event.TaskRemoved -> engine.taskRemoved()
+                    }
+                    yield() // Let node and platform events already on the Handler run between commands.
+                }
+            } finally {
+                engine.destroy()
+            }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val command = SessionIntentCodec.decode(intent)
-        handler.post { engine.handle(command, startId) }
+        events.trySend(Event.Command(command, startId))
         return START_NOT_STICKY
     }
 
@@ -36,16 +78,18 @@ class CitsBridgeService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
-    override fun onTaskRemoved(rootIntent: Intent?) { handler.post { engine.taskRemoved() } }
+    override fun onTaskRemoved(rootIntent: Intent?) { events.trySend(Event.TaskRemoved) }
     override fun onDestroy() {
-        handler.post { engine.destroy() }
+        stopping = true
+        events.close()
         super.onDestroy()
     }
 
     companion object {
-        // A new service may be created while its predecessor is finalizing a file/spool. Keeping
-        // their coordinator tasks on the same Looper orders old cleanup before new initialization.
+        // Each run has its own Handler on the shared coordinator thread. The queue also orders
+        // runs across suspension while an old service finishes its workers.
         private val runtime by lazy { HandlerThread("cits-session-engine").apply { start() } }
+        private val runs = SessionRunQueue()
         const val ACTION_START = "org.opentrafficmap.citstogo.action.START"
         const val ACTION_AUTO_START = "org.opentrafficmap.citstogo.action.AUTO_START"
         const val ACTION_STOP = "org.opentrafficmap.citstogo.action.STOP"
@@ -53,7 +97,6 @@ class CitsBridgeService : Service() {
         const val ACTION_STOP_PCAP = "org.opentrafficmap.citstogo.action.STOP_PCAP"
         const val ACTION_START_REPLAY = "org.opentrafficmap.citstogo.action.START_REPLAY"
         const val ACTION_STOP_REPLAY = "org.opentrafficmap.citstogo.action.STOP_REPLAY"
-        const val ACTION_SET_MQTT_ENABLED = "org.opentrafficmap.citstogo.action.SET_MQTT_ENABLED"
         const val ACTION_REQUEST_STATUS = "org.opentrafficmap.citstogo.action.REQUEST_STATUS"
         const val ACTION_RECONNECT = "org.opentrafficmap.citstogo.action.RECONNECT"
         const val ACTION_CONFIGURE_CAM = "org.opentrafficmap.citstogo.action.CONFIGURE_CAM"
@@ -64,11 +107,6 @@ class CitsBridgeService : Service() {
 
         const val EXTRA_CONNECTION_MODE = "connectionMode"
         const val EXTRA_DEVICE_NAME = "deviceName"
-        const val EXTRA_MQTT_URI = "mqttUri"
-        const val EXTRA_MQTT_ENABLED = "mqttEnabled"
-        const val EXTRA_NODE_ID = "nodeId"
-        const val EXTRA_MQTT_MAX_QUEUE_LENGTH = "mqttMaxQueueLength"
-        const val EXTRA_MQTT_MAX_QUEUE_AGE_MS = "mqttMaxQueueAgeMs"
         const val EXTRA_PCAP_URI = "pcapUri"
         /** Folder of a tree URI an automatic recording names its file in; blank when it records nowhere. */
         const val EXTRA_AUTO_PCAP_TREE_URI = "autoPcapTreeUri"
@@ -102,41 +140,6 @@ class CitsBridgeService : Service() {
         const val SREM_STATE_UNKNOWN_RESPONSE = "unknownResponse"
         const val SREM_STATE_FAILED = "failed"
 
-        const val PREFS = "cits_to_go"
-        const val PREF_NODE_ID = "node_id"
-        const val PREF_MQTT_URI = "mqtt_uri"
-        const val PREF_MQTT_ENABLED = "mqtt_enabled"
-        const val PREF_MQTT_MAX_QUEUE_LENGTH = "mqtt_max_queue_length"
-        const val PREF_MQTT_MAX_QUEUE_AGE_MS = "mqtt_max_queue_age_ms"
-        const val PREF_DISCOVERED_MAC_ADDRESSES = "discovered_mac_addresses"
-        const val PREF_DISCOVERED_STATIONS = "discovered_stations"
-        /** Settings owns it, the bridge reads it: it is what unlocks the CAM stress-test range. */
-        const val PREF_DEBUG_MENU_ENABLED = "debug_menu_enabled"
-        const val PREF_CAM_ENABLED = "cam_enabled"
-        const val PREF_CAM_STATION_TYPE = "cam_station_type"
-        const val PREF_CAM_INTERVAL_MS = "cam_interval_ms"
-        const val PREF_CAM_RANDOMIZE_MAC = "cam_randomize_mac"
-        const val PREF_CAM_RANDOMIZATION_INTERVAL_MS = "cam_randomization_interval_ms"
-        const val PREF_CAM_VEHICLE_LENGTH_DM = "cam_vehicle_length_dm"
-        const val PREF_CAM_VEHICLE_WIDTH_DM = "cam_vehicle_width_dm"
-        const val PREF_CAM_TRAILER = "cam_trailer"
-        const val PREF_CAM_STATION_ID = "cam_station_id"
-        const val PREF_CAM_MAC = "cam_mac"
-        const val PREF_SREM_PROFILE = "srem_profile"
-        const val PREF_VEHICLE_TYPE = "vehicle_type"
-        const val PREF_TX_APPROVED = "tx_approved"
-        const val PREF_NOTIFY_STATION_DISCOVERY = "notify_station_discovery"
-        const val PREF_NOTIFY_APP_UPDATE = "notify_app_update"
-        const val DEFAULT_MQTT_URI = "mqtts://cits1.opentrafficmap.org"
-        const val DEFAULT_MQTT_MAX_QUEUE_LENGTH = 100
-        const val DEFAULT_MQTT_MAX_QUEUE_AGE_MS = 200L
-        /** The standard CAM interval range; [CamInterval] holds the stress-test floor the debug menu unlocks. */
-        const val DEFAULT_CAM_INTERVAL_MS = CamInterval.DEFAULT_MS
-        const val MIN_CAM_INTERVAL_MS = CamInterval.STANDARD_MIN_MS
-        const val MAX_CAM_INTERVAL_MS = CamInterval.MAX_MS
-        const val DEFAULT_CAM_RANDOMIZATION_INTERVAL_MS = 60_000
-        const val MIN_CAM_RANDOMIZATION_INTERVAL_MS = 1_000
-        const val MAX_CAM_RANDOMIZATION_INTERVAL_MS = 600_000
         const val INTERSECTION_MAX_AGE_MS = 30_000L
 
     }

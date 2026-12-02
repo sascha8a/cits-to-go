@@ -14,7 +14,11 @@ data class SessionRuntime(
     val srem: SremState = SremState(),
     val nodeId: String = "",
     val lastError: String = "",
-)
+    val transportClosing: Boolean = false,
+) {
+    /** Exclusive device operations must wait even after capture stops accepting frames. */
+    val receiverBusy get() = source.active || transportClosing
+}
 
 data class CaptureMetrics(
     val packets: Long = 0,

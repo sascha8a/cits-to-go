@@ -15,15 +15,10 @@ import androidx.compose.ui.test.onNodeWithText
 import org.junit.Rule
 import org.junit.Test
 import org.opentrafficmap.citstogo.SettingsPage
-import org.opentrafficmap.citstogo.ThemeMode
-import org.opentrafficmap.citstogo.livemap.MapHistoryDays
-import org.opentrafficmap.citstogo.livemap.MapStationTimeout
-import org.opentrafficmap.citstogo.srem.SremProfile
 
 /**
  * Covers the **Receiver on plug-in** card: recording waits for the connection, and it waits for the
- * folder it has to write into, because a plug-in cannot answer a save dialog the way
- * `MainActivity.choosePcapFile` does.
+ * folder it has to write into, because a plug-in cannot answer a save dialog.
  */
 class AutoPluginSettingsUiTest {
     @get:Rule val compose = createComposeRule()
@@ -80,43 +75,14 @@ class AutoPluginSettingsUiTest {
         MaterialTheme {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 SettingsPage(
-                    mqttUri = "mqtt://localhost:1883",
-                    mqttEnabled = false,
-                    onMqttEnabledChange = {},
-                    nodeId = "node-1",
-                    maxQueueLength = "100",
-                    maxQueueAgeSeconds = "0.2",
-                    mapStationTimeoutSeconds = MapStationTimeout.DEFAULT_SECONDS,
-                    mapHistoryDays = MapHistoryDays.ALL,
-                    vehicleDimensions = emptyMap(),
-                    onSaveVehicleDimensions = { _, _ -> },
-                    txApproved = false,
-                    sremProfile = SremProfile.PEDESTRIAN,
+                    state = settingsUiFixture.copy(
+                        autoConnectOnPlugin = autoConnect,
+                        autoRecordOnPlugin = autoRecord,
+                        autoRecordFolderLabel = folderLabel,
+                    ),
                     bridgeRunning = false,
-                    bluetoothEnrollmentRunning = false,
-                    bluetoothEnrollmentMessage = "",
-                    bluetoothEnrollmentError = false,
-                    debugMenuEnabled = false,
-                    onDebugMenuEnabledChange = {},
-                    themeMode = ThemeMode.System,
-                    onThemeModeChange = {},
-                    displayAlwaysOnEnabled = false,
-                    onDisplayAlwaysOnEnabledChange = {},
-                    batteryOptimizationIgnored = true,
-                    onOpenBatteryOptimizationSettings = {},
-                    stationDiscoveryNotificationEnabled = false,
-                    onStationDiscoveryNotificationChange = {},
-                    appUpdateNotificationEnabled = false,
-                    onAppUpdateNotificationChange = {},
-                    autoConnectOnPluginEnabled = autoConnect,
-                    onAutoConnectOnPluginChange = {},
-                    autoRecordOnPluginEnabled = autoRecord,
-                    onAutoRecordOnPluginChange = {},
-                    autoRecordFolderLabel = folderLabel,
-                    onChooseAutoRecordFolder = {},
-                    onEnrollBluetooth = {},
-                    onRevokeTxApproval = {},
-                    onSave = { _, _, _, _, _, _, _ -> },
+                    enrollment = EnrollmentState.Idle,
+                    onAction = {},
                 )
             }
         }

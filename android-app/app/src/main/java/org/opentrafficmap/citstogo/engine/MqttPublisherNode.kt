@@ -116,9 +116,10 @@ internal class MqttPublisherNode(
     @Synchronized fun configure(requested: MqttConfiguration?) {
         val previous = config.get()
         if (previous == requested) return
+        val previousClient = client.get()
         config.set(requested)
         lifecycle.value = BrokerState(if (requested == null) BrokerPhase.Disabled else BrokerPhase.Connecting)
-        client.get()?.abandon()
+        if (previousClient != null) scope.launch { previousClient.abandon() }
     }
     override fun offer(frame: EngineFrame) {
         if (config.get() != null && !queue.trySend(frame).isSuccess) dropped.incrementAndGet()

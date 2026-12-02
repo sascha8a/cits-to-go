@@ -22,12 +22,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.opentrafficmap.citstogo.SettingsPage
-import org.opentrafficmap.citstogo.ThemeMode
 import org.opentrafficmap.citstogo.TxApprovalPromptState
 import org.opentrafficmap.citstogo.TxApprovalScreen
-import org.opentrafficmap.citstogo.livemap.MapHistoryDays
-import org.opentrafficmap.citstogo.livemap.MapStationTimeout
-import org.opentrafficmap.citstogo.srem.SremProfile
 
 /** Covers the reworked TX unlock flow: confirmation-gated slider and the settings TX card. */
 class TxApprovalUiTest {
@@ -94,43 +90,10 @@ class TxApprovalUiTest {
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             SettingsPage(
-                mqttUri = "mqtt://localhost:1883",
-                mqttEnabled = false,
-                onMqttEnabledChange = {},
-                nodeId = "node-1",
-                maxQueueLength = "100",
-                maxQueueAgeSeconds = "0.2",
-                mapStationTimeoutSeconds = MapStationTimeout.DEFAULT_SECONDS,
-                mapHistoryDays = MapHistoryDays.ALL,
-                vehicleDimensions = emptyMap(),
-                onSaveVehicleDimensions = { _, _ -> },
-                txApproved = txApproved,
-                sremProfile = SremProfile.PEDESTRIAN,
+                state = settingsUiFixture.copy(txApproved = txApproved),
                 bridgeRunning = false,
-                bluetoothEnrollmentRunning = false,
-                bluetoothEnrollmentMessage = "",
-                bluetoothEnrollmentError = false,
-                debugMenuEnabled = false,
-                onDebugMenuEnabledChange = {},
-                themeMode = ThemeMode.System,
-                onThemeModeChange = {},
-                displayAlwaysOnEnabled = false,
-                onDisplayAlwaysOnEnabledChange = {},
-                batteryOptimizationIgnored = true,
-                onOpenBatteryOptimizationSettings = {},
-                stationDiscoveryNotificationEnabled = false,
-                onStationDiscoveryNotificationChange = {},
-                appUpdateNotificationEnabled = false,
-                onAppUpdateNotificationChange = {},
-                autoConnectOnPluginEnabled = false,
-                onAutoConnectOnPluginChange = {},
-                autoRecordOnPluginEnabled = false,
-                onAutoRecordOnPluginChange = {},
-                autoRecordFolderLabel = "",
-                onChooseAutoRecordFolder = {},
-                onEnrollBluetooth = {},
-                onRevokeTxApproval = onRevokeTxApproval,
-                onSave = { _, _, _, _, _, _, _ -> },
+                enrollment = EnrollmentState.Idle,
+                onAction = { if (it == SettingsAction.RevokeTxApproval) onRevokeTxApproval() },
             )
         }
     }

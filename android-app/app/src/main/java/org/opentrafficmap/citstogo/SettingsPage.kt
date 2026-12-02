@@ -1,5 +1,10 @@
 package org.opentrafficmap.citstogo
 
+import org.opentrafficmap.citstogo.data.MqttSettingsEdit
+import org.opentrafficmap.citstogo.data.SettingsEdit
+import org.opentrafficmap.citstogo.ui.EnrollmentState
+import org.opentrafficmap.citstogo.ui.SettingsAction
+import org.opentrafficmap.citstogo.ui.SettingsUiState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -78,53 +83,19 @@ import org.opentrafficmap.citstogo.livemap.MapStationTimeout
 import org.opentrafficmap.citstogo.srem.SremProfile
 
 @Composable
-fun SettingsPage(
-    mqttUri: String,
-    mqttEnabled: Boolean,
-    onMqttEnabledChange: (Boolean) -> Unit,
-    nodeId: String,
-    maxQueueLength: String,
-    maxQueueAgeSeconds: String,
-    mapStationTimeoutSeconds: Int,
-    mapHistoryDays: Int,
-    txApproved: Boolean,
-    sremProfile: SremProfile,
+internal fun SettingsPage(
+    state: SettingsUiState,
     bridgeRunning: Boolean,
-    bluetoothEnrollmentRunning: Boolean,
-    bluetoothEnrollmentMessage: String,
-    bluetoothEnrollmentError: Boolean,
-    debugMenuEnabled: Boolean,
-    onDebugMenuEnabledChange: (Boolean) -> Unit,
-    themeMode: ThemeMode,
-    onThemeModeChange: (ThemeMode) -> Unit,
-    displayAlwaysOnEnabled: Boolean,
-    onDisplayAlwaysOnEnabledChange: (Boolean) -> Unit,
-    batteryOptimizationIgnored: Boolean,
-    onOpenBatteryOptimizationSettings: () -> Unit,
-    stationDiscoveryNotificationEnabled: Boolean,
-    onStationDiscoveryNotificationChange: (Boolean) -> Unit,
-    appUpdateNotificationEnabled: Boolean,
-    onAppUpdateNotificationChange: (Boolean) -> Unit,
-    autoConnectOnPluginEnabled: Boolean,
-    onAutoConnectOnPluginChange: (Boolean) -> Unit,
-    autoRecordOnPluginEnabled: Boolean,
-    onAutoRecordOnPluginChange: (Boolean) -> Unit,
-    autoRecordFolderLabel: String,
-    onChooseAutoRecordFolder: () -> Unit,
-    onEnrollBluetooth: () -> Unit,
-    onRevokeTxApproval: () -> Unit,
-    vehicleDimensions: Map<SremProfile, VehicleDimensions>,
-    onSaveVehicleDimensions: (SremProfile, VehicleDimensions) -> Unit,
-    onSave: (String, String, String, String, SremProfile, String, String) -> Unit,
+    enrollment: EnrollmentState,
+    onAction: (SettingsAction) -> Unit,
 ) {
-    val context = LocalContext.current
-    var draftMqttUri by rememberSaveable(mqttUri) { mutableStateOf(mqttUri) }
-    var draftNodeId by rememberSaveable(nodeId) { mutableStateOf(nodeId) }
-    var draftMaxQueueLength by rememberSaveable(maxQueueLength) { mutableStateOf(maxQueueLength) }
-    var draftMaxQueueAgeSeconds by rememberSaveable(maxQueueAgeSeconds) { mutableStateOf(maxQueueAgeSeconds) }
-    var draftSremProfile by rememberSaveable(sremProfile) { mutableStateOf(sremProfile) }
+    var draftMqttUri by rememberSaveable(state.mqttUri) { mutableStateOf(state.mqttUri) }
+    var draftNodeId by rememberSaveable(state.nodeId) { mutableStateOf(state.nodeId) }
+    var draftMaxQueueLength by rememberSaveable(state.queueLength) { mutableStateOf(state.queueLength) }
+    var draftMaxQueueAgeSeconds by rememberSaveable(state.queueAgeSeconds) { mutableStateOf(state.queueAgeSeconds) }
+    var draftSremProfile by rememberSaveable(state.vehicleProfile) { mutableStateOf(state.vehicleProfile) }
     // The size fields show the stored size of the profile the carousel shows; another profile starts from its own.
-    val storedDimensions = VehicleDimensions.of(draftSremProfile, vehicleDimensions)
+    val storedDimensions = VehicleDimensions.of(draftSremProfile, state.vehicleDimensions)
     var draftLength by rememberSaveable(draftSremProfile, storedDimensions) {
         mutableStateOf(VehicleDimensions.formatMeters(storedDimensions.lengthDm))
     }
@@ -132,12 +103,12 @@ fun SettingsPage(
         mutableStateOf(VehicleDimensions.formatMeters(storedDimensions.widthDm))
     }
     var draftTrailer by rememberSaveable(draftSremProfile, storedDimensions) { mutableStateOf(storedDimensions.trailer) }
-    var draftMapStationTimeoutSeconds by rememberSaveable(mapStationTimeoutSeconds) {
-        mutableStateOf(mapStationTimeoutSeconds.toString())
+    var draftMapStationTimeoutSeconds by rememberSaveable(state.mapStationTimeoutSeconds) {
+        mutableStateOf(state.mapStationTimeoutSeconds.toString())
     }
     // All days show as the empty field with its placeholder.
-    var draftMapHistoryDays by rememberSaveable(mapHistoryDays) {
-        mutableStateOf(if (mapHistoryDays == MapHistoryDays.ALL) "" else mapHistoryDays.toString())
+    var draftMapHistoryDays by rememberSaveable(state.mapHistoryDays) {
+        mutableStateOf(if (state.mapHistoryDays == MapHistoryDays.ALL) "" else state.mapHistoryDays.toString())
     }
 
     Column(
@@ -147,8 +118,8 @@ fun SettingsPage(
         MqttCard(
             mqttUri = draftMqttUri,
             onMqttUriChange = { draftMqttUri = it },
-            mqttEnabled = mqttEnabled,
-            onMqttEnabledChange = onMqttEnabledChange,
+            mqttEnabled = state.mqttEnabled,
+            onMqttEnabledChange = { onAction(SettingsAction.SetMqttEnabled(it)) },
             nodeId = draftNodeId,
             onNodeIdChange = { draftNodeId = it },
             maxQueueLength = draftMaxQueueLength,
@@ -177,77 +148,76 @@ fun SettingsPage(
 
         BluetoothCard(
             bridgeRunning = bridgeRunning,
-            bluetoothEnrollmentRunning = bluetoothEnrollmentRunning,
-            bluetoothEnrollmentMessage = bluetoothEnrollmentMessage,
-            bluetoothEnrollmentError = bluetoothEnrollmentError,
-            onEnrollBluetooth = onEnrollBluetooth,
+            bluetoothEnrollmentRunning = enrollment.busy,
+            bluetoothEnrollmentMessage = enrollment.message,
+            bluetoothEnrollmentError = enrollment is EnrollmentState.Failed,
+            onEnrollBluetooth = { onAction(SettingsAction.EnrollBluetooth) },
         )
 
         ReceiverOnPluginCard(
-            autoConnectEnabled = autoConnectOnPluginEnabled,
-            onAutoConnectEnabledChange = onAutoConnectOnPluginChange,
-            autoRecordEnabled = autoRecordOnPluginEnabled,
-            onAutoRecordEnabledChange = onAutoRecordOnPluginChange,
-            autoRecordFolderLabel = autoRecordFolderLabel,
-            onChooseAutoRecordFolder = onChooseAutoRecordFolder,
+            autoConnectEnabled = state.autoConnectOnPlugin,
+            onAutoConnectEnabledChange = { onAction(SettingsAction.SetAutoConnect(it)) },
+            autoRecordEnabled = state.autoRecordOnPlugin,
+            onAutoRecordEnabledChange = { onAction(SettingsAction.SetAutoRecord(it)) },
+            autoRecordFolderLabel = state.autoRecordFolderLabel,
+            onChooseAutoRecordFolder = { onAction(SettingsAction.ChooseAutoRecordFolder) },
         )
 
         TxApprovalCard(
-            txApproved = txApproved,
-            onRevokeTxApproval = onRevokeTxApproval,
+            txApproved = state.txApproved,
+            onRevokeTxApproval = { onAction(SettingsAction.RevokeTxApproval) },
         )
 
         NotificationsCard(
-            stationDiscoveryNotificationEnabled = stationDiscoveryNotificationEnabled,
-            onStationDiscoveryNotificationChange = onStationDiscoveryNotificationChange,
-            appUpdateNotificationEnabled = appUpdateNotificationEnabled,
-            onAppUpdateNotificationChange = onAppUpdateNotificationChange,
+            stationDiscoveryNotificationEnabled = state.notifyStationDiscovery,
+            onStationDiscoveryNotificationChange = { onAction(SettingsAction.SetStationDiscoveryNotification(it)) },
+            appUpdateNotificationEnabled = state.notifyAppUpdate,
+            onAppUpdateNotificationChange = { onAction(SettingsAction.SetAppUpdateNotification(it)) },
         )
 
         AppearanceCard(
-            themeMode = themeMode,
-            onThemeModeChange = onThemeModeChange,
-            displayAlwaysOnEnabled = displayAlwaysOnEnabled,
-            onDisplayAlwaysOnEnabledChange = onDisplayAlwaysOnEnabledChange,
+            themeMode = state.themeMode,
+            onThemeModeChange = { onAction(SettingsAction.SetThemeMode(it)) },
+            displayAlwaysOnEnabled = state.displayAlwaysOn,
+            onDisplayAlwaysOnEnabledChange = { onAction(SettingsAction.SetDisplayAlwaysOn(it)) },
         )
 
         BatteryCard(
-            optimizationIgnored = batteryOptimizationIgnored,
-            onOpenSettings = onOpenBatteryOptimizationSettings,
+            optimizationIgnored = state.batteryOptimizationIgnored,
+            onOpenSettings = { onAction(SettingsAction.OpenBatterySettings) },
         )
 
         DebugCard(
-            debugMenuEnabled = debugMenuEnabled,
-            onDebugMenuEnabledChange = onDebugMenuEnabledChange,
+            debugMenuEnabled = state.debugMenuEnabled,
+            onDebugMenuEnabledChange = { onAction(SettingsAction.SetDebugMenuEnabled(it)) },
         )
 
         Button(
             onClick = {
-                // The size first, so that a running CAM broadcast switches to a new profile once, with this size,
-                // and does not first send the size stored for that profile before.
-                when {
-                    VehicleDimensions.applies(draftSremProfile) -> onSaveVehicleDimensions(
-                        draftSremProfile,
-                        VehicleDimensions(
-                            lengthDm = VehicleDimensions.parseMeters(draftLength, VehicleDimensions.MAX_LENGTH_DM),
-                            widthDm = VehicleDimensions.parseMeters(draftWidth, VehicleDimensions.MAX_WIDTH_DM),
-                            trailer = draftTrailer,
-                        ),
+                val dimensions = when {
+                    VehicleDimensions.applies(draftSremProfile) -> VehicleDimensions(
+                        lengthDm = VehicleDimensions.parseMeters(draftLength, VehicleDimensions.MAX_LENGTH_DM),
+                        widthDm = VehicleDimensions.parseMeters(draftWidth, VehicleDimensions.MAX_WIDTH_DM),
+                        trailer = draftTrailer,
                     )
                     // A cyclist has the trailer setting without a length or width.
-                    VehicleDimensions.hasTrailerSetting(draftSremProfile) -> onSaveVehicleDimensions(
-                        draftSremProfile,
-                        VehicleDimensions.UNAVAILABLE.copy(trailer = draftTrailer),
-                    )
+                    VehicleDimensions.hasTrailerSetting(draftSremProfile) ->
+                        VehicleDimensions.UNAVAILABLE.copy(trailer = draftTrailer)
+                    else -> null
                 }
-                onSave(
-                    draftMqttUri,
-                    draftNodeId,
-                    draftMaxQueueLength,
-                    draftMaxQueueAgeSeconds,
-                    draftSremProfile,
-                    draftMapStationTimeoutSeconds,
-                    draftMapHistoryDays,
+                onAction(
+                    SettingsAction.Save(SettingsEdit(
+                        mqtt = MqttSettingsEdit(
+                            brokerUri = draftMqttUri,
+                            nodeId = draftNodeId,
+                            queueLength = draftMaxQueueLength,
+                            queueAgeSeconds = draftMaxQueueAgeSeconds,
+                        ),
+                        vehicleProfile = draftSremProfile,
+                        vehicleDimensions = dimensions,
+                        mapStationTimeoutSeconds = draftMapStationTimeoutSeconds,
+                        mapHistoryDays = draftMapHistoryDays,
+                    )),
                 )
             },
             modifier = Modifier

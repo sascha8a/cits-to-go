@@ -1,5 +1,7 @@
 package org.opentrafficmap.citstogo
 
+import org.opentrafficmap.citstogo.ui.StationsUiState
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -119,9 +121,8 @@ import org.opentrafficmap.citstogo.station.TimeShortcut
  * through the callbacks so the activity can persist them.
  */
 @Composable
-fun DiscoveredStationsPage(
-    stations: List<DiscoveredStation>,
-    tableState: StationTableState,
+internal fun DiscoveredStationsPage(
+    state: StationsUiState,
     onTableStateChange: (StationTableState) -> Unit,
     onColumnWidthChange: (StationColumn, Int) -> Unit,
     onColumnWidthChangeFinished: () -> Unit,
@@ -129,6 +130,8 @@ fun DiscoveredStationsPage(
     onShowOnMap: (DiscoveredStation) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val stations = state.stations
+    val tableState = state.table
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {

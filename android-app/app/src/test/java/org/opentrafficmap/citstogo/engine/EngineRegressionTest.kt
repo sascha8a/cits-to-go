@@ -10,6 +10,7 @@ class EngineRegressionTest {
     @Test fun recorderReplacementWaitsForFinalization() = EngineScenarios.recorderReplacementWaitsForFinalization()
     @Test fun spoolOverflowDuringPublish() = EngineScenarios.spoolOverflowDuringPublish()
     @Test fun cancelOpeningConnection() = EngineScenarios.cancelOpeningConnection()
+    @Test fun replacementWaitsForNativeClose() = EngineScenarios.replacementWaitsForNativeClose()
     @Test fun cancelOpeningReplay() = EngineScenarios.cancelOpeningReplay()
     @Test fun brokerFailureDoesNotPreventSpooling() = EngineScenarios.brokerFailureDoesNotPreventSpooling()
 }

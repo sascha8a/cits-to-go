@@ -27,13 +27,15 @@ flowchart TD
   L --> E
   E -->|immutable SessionSnapshot| R
   R -->|StateFlow / feature flows| VM
-  VM -->|MainUiState| C[Compose screens]
+  VM -->|Screen-specific StateFlows| C[Compose routes]
 ```
 
 | Package / class | Responsibility |
 | --- | --- |
 | `bridge/CitsBridgeService` | Android lifecycle, command decoding and foreground-service hosting. No packet processing or UI-state reconstruction. |
-| `engine/SessionEngine` | Single serialized owner of session changes, routing, retries, TX control, platform prerequisites and publishing aggregate state. Each service instance has a distinct Handler; their shared process Looper orders old cleanup ahead of new initialization. |
+| `engine/SessionEngine` | Serializes commands and node events, chooses routing and retry behavior, owns the shared TX queue, and commits a typed `SessionSnapshot`. Each service instance has a distinct Handler; `SessionRunQueue` orders service runs across suspended startup and teardown. |
+| `bridge/AndroidSessionTransports`, `AndroidCamLocation`, `AndroidPcapDocuments` | Own Android USB events and permission requests, CAM location subscriptions, and document-provider calls. The engine receives typed USB events and replay/recorder workers open document streams. |
+| `engine/StationHistoryWriter`, `data/StationHistoryStorage` | Restore history before session commands run, and encode and write detached checkpoints on an I/O worker. One pending checkpoint can be replaced by a newer complete one; the active write always precedes it. |
 | `engine/ConnectionNode` | One USB/BLE attempt, transport lifetime, one CTG parser, reader and ordered TX worker. A closed attempt is never reused. |
 | `engine/ReplayNode` | PCAP input ownership, recorded timestamps/radio metadata, playback timing and EOF/failure notification. |
 | `engine/FrameGraph` | Source generation fence and typed nonblocking fan-out. Successful local TX can go to recorder/MQTT, not the received-observation stores. |
@@ -42,8 +44,10 @@ flowchart TD
 | `engine/ObservationDecoder`, `ObservationStoreNodes` | Decode once, deliver typed observations independently to station, intersection and map stores. |
 | `data/SessionRepository` | Application-owned read-only session StateFlow, feature-specific flows and command API; rejects updates from a replaced service owner. |
 | `data/SessionIntentCodec` | Android Intent adapter for service launch; no Intent or broadcast-based feature state in the ViewModel. |
-| `ui/MainViewModel` | Retained immutable presentation state, combined `MainUiState`, capture/replay commands, input parsing and platform continuations. |
-| `MainActivity` | Permission/document selection, USB inventory, sensor and window integration, forwarding platform results; renders Compose from lifecycle-aware collection. |
+| `ui/MainViewModel` | Retains presentation state and turns named screen actions into typed session commands. Each route observes its own state projection; the navigation shell observes theme, page visibility, and approval state. |
+| `IntersectionViewPage`, `IntersectionRequestPresentation`, `IntersectionViewport` | The page owns selection; request readiness is derived from the current fix, clock and selected movement. Canvas drawing and tap resolution share projected MAPEM connectors. |
+| `livemap/MapPresentation`, `MapLibreSurface` | The map derives marker and detail state on a worker while the page is resumed. The surface owns MapLibre lifecycle, style listeners, cameras and source updates; feature collections are prepared off the UI thread. |
+| `MainActivity` | Hosts Compose and adapts Android permission prompts, document pickers, USB inventory, sensors, and window flags. `UsbPermissionViewModel` buffers system USB results until a resumed Activity can handle them. |
 
 ## Data and queue contracts
 
@@ -67,11 +71,12 @@ Graph counters count received frames before observation overflow. The CTG sequen
 - The service coordinates on a background HandlerThread; source, recording and publishing work use supervised coroutine scopes and injected dispatcher/clock/transport or storage seams. Transport cancellation closes native USB/GATT resources and rejects late callbacks.
 - Service commands are launched from the visible Activity. Foreground promotion reflects connected-device prerequisites, file replay uses dataSync, and CAM additionally requests the location service type. Idle recording is an in-process armed destination, not a foreground workload. Android 15 timeout stops the host. A wake lock is held for active connected capture/replay/CAM rather than idle document selection.
 - Stopping a session closes its source, invalidates the frame graph, clears pending TX, disables broker work, and releases foreground resources. Recorder finalization runs off the coordinator and reports its own terminal state. Independent recorder failure does not stop capture/MQTT. Armed recording is not persisted as live work after process death.
+- Closing a USB or BLE attempt fences it immediately. Native close runs on a worker; replacement attempts and the device-maintenance handoff wait for it to release the receiver.
 - For a reconnect, a new attempt gets its own generation. CAM is disabled on disconnect and requires explicit re-enabling. The existing TX approval requirement is preserved.
 - Existing preference keys and station/spool file formats are unchanged. No database migration or backend/firmware update is required by this refactor.
 
 ## Deliberate scope and follow-up validation
 
-`SessionEngine` still contains the legacy CAM/SREM control policies, Android notification/location/permission adapters and station persistence coordination. Observation stores run on the coordinator to preserve ordered updates. The Activity still contains firmware flashing/enrollment orchestration and settings persistence. Advanced replay routing is exposed through typed commands only. Service destruction waits for accepted recorder/spool work to finalize; uninterruptible provider or native I/O can delay that teardown. Live status snapshots are in-memory and process-local. UI projections retain compatibility fields such as `BridgeStatus.running` and string status labels.
+Observation stores run on the coordinator to preserve ordered updates. The coordinator copies a station-history checkpoint without serializing it; JSON encoding and the durable write happen on the history worker. `AppSettings` owns the persisted preference schema. Advanced replay routing is exposed through typed commands only. A replacement service waits for the old run to flush history, recorder, and spool work before restoring shared files; uninterruptible provider or native I/O can delay that handoff without blocking the coordinator thread. Live session snapshots are in-memory and process-local.
 
 See `VERIFICATION.md` for checks executed and device validation required before deployment.

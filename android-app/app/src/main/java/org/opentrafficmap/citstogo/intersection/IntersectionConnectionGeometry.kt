@@ -114,6 +114,12 @@ internal fun distanceToPolyline(point: Float2, polyline: List<Float2>): Double {
     return best
 }
 
+internal fun MapIntersection.positionInIntersectionCm(latitudeE7: Int, longitudeE7: Int): Float2 {
+    val latitudeScaleCm = 1.1132f
+    val longitudeScaleCm = latitudeScaleCm * kotlin.math.cos(Math.toRadians(latitude / 10_000_000.0)).toFloat()
+    return Float2((longitudeE7 - longitude) * longitudeScaleCm, (latitudeE7 - latitude) * latitudeScaleCm)
+}
+
 private fun distanceToSegment(point: Float2, start: Float2, end: Float2): Double {
     val dx = (end.x - start.x).toDouble()
     val dy = (end.y - start.y).toDouble()

@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService
 import org.opentrafficmap.citstogo.bridge.ConnectionMode
 import org.opentrafficmap.citstogo.cam.StationType
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
@@ -23,17 +22,15 @@ import org.opentrafficmap.citstogo.station.StationDiscoveryStore
 /** All user intent crosses this API; no Activity or Service reference is retained by a ViewModel. */
 sealed interface SessionCommand {
     data class Start(
-        val mode: ConnectionMode, val deviceName: String?, val mqttUri: String,
-        val nodeId: String, val maxQueueLength: Int, val maxQueueAgeMs: Long,
-        val mqttEnabled: Boolean, val automatic: Boolean = false, val autoRecordTree: String? = null,
+        val mode: ConnectionMode, val deviceName: String?,
+        val automatic: Boolean = false, val autoRecordTree: String? = null,
     ) : SessionCommand
     data object Stop : SessionCommand
     data object Reconnect : SessionCommand
     data object Refresh : SessionCommand
-    data class SetMqttEnabled(val enabled: Boolean) : SessionCommand
     data class Record(val uri: String) : SessionCommand
     data object StopRecording : SessionCommand
-    data class Replay(val uri: String, val nodeId: String, val record: Boolean = false, val publish: Boolean = false) : SessionCommand
+    data class Replay(val uri: String, val record: Boolean = false, val publish: Boolean = false) : SessionCommand
     data object StopReplay : SessionCommand
     data class ClearStations(val includeRoadSideUnits: Boolean) : SessionCommand
     data class ConfigureCam(val enabled: Boolean, val stationType: StationType, val intervalMs: Int,
@@ -69,7 +66,10 @@ interface SessionRepository : FeatureRepository {
 }
 
 /** In-process repository. State survives Activity recreation, never implies a live connection after process death. */
-internal class AndroidSessionRepository(context: Context) : SessionRepository {
+internal class AndroidSessionRepository(
+    context: Context,
+    private val stationHistory: StationHistoryStorage,
+) : SessionRepository {
     private val app = context.applicationContext
     private val mutableState = MutableStateFlow(SessionSnapshot())
     override val state = mutableState.asStateFlow()
@@ -119,9 +119,9 @@ internal class AndroidSessionRepository(context: Context) : SessionRepository {
     }
 
     private fun initialSnapshot(): SessionSnapshot {
-        val prefs = app.getSharedPreferences(CitsBridgeService.PREFS, Context.MODE_PRIVATE)
-        val store = StationDiscoveryStore().apply { restore(prefs.getString(CitsBridgeService.PREF_DISCOVERED_STATIONS, null)) }
-        val count = prefs.getStringSet(CitsBridgeService.PREF_DISCOVERED_MAC_ADDRESSES, emptySet())?.size?.toLong() ?: 0L
+        val saved = stationHistory.load()
+        val store = StationDiscoveryStore().apply { restore(saved.encodedStations) }
+        val count = saved.macAddresses.size.toLong()
         return SessionSnapshot(runtime = SessionRuntime(capture = CaptureMetrics(discoveredDevices = count)), stations = StationSnapshot(store.snapshot(), store.roadSideUnits()))
     }
 }

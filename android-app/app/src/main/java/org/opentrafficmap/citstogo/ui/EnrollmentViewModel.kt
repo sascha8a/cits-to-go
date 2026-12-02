@@ -34,7 +34,7 @@ internal class EnrollmentViewModel(private val app: Application) : AndroidViewMo
 
     fun enroll(device: UsbDevice) {
         if (current.value == EnrollmentState.Enrolling) return
-        if ((app as CitsApplication).sessions.state.value.runtime.source.active) {
+        if ((app as CitsApplication).sessions.state.value.runtime.receiverBusy) {
             fail("Stop the active connection before enrollment.")
             return
         }

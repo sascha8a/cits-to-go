@@ -1,46 +1,13 @@
 package org.opentrafficmap.citstogo.engine
 
-import android.app.PendingIntent
-import android.app.Service
-import android.content.ContextWrapper
-import android.content.Context.MODE_PRIVATE
-import android.content.Context.USB_SERVICE
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
-import org.opentrafficmap.citstogo.util.sourceLabel
-import org.opentrafficmap.citstogo.util.brokerLabel
-import org.opentrafficmap.citstogo.util.recordingLabel
 import org.opentrafficmap.citstogo.bridge.*
 import org.opentrafficmap.citstogo.data.*
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.ACTION_USB_PERMISSION
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.PREFS
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.PREF_NODE_ID
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.PREF_MQTT_ENABLED
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.PREF_MQTT_URI
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.DEFAULT_MQTT_URI
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.PREF_MQTT_MAX_QUEUE_LENGTH
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.PREF_MQTT_MAX_QUEUE_AGE_MS
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.PREF_DISCOVERED_MAC_ADDRESSES
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.PREF_DISCOVERED_STATIONS
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.PREF_CAM_ENABLED
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.PREF_TX_APPROVED
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.PREF_NOTIFY_STATION_DISCOVERY
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.DEFAULT_MQTT_MAX_QUEUE_LENGTH
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.DEFAULT_MQTT_MAX_QUEUE_AGE_MS
 import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.INTERSECTION_MAX_AGE_MS
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageManager
-import android.hardware.usb.UsbDevice
-import android.hardware.usb.UsbManager
-import android.os.Build
 import android.os.Handler
 import android.os.SystemClock
-import android.net.Uri
-import android.provider.DocumentsContract
 import org.opentrafficmap.citstogo.BuildConfig
 import org.opentrafficmap.citstogo.cam.ItsG5FrameBuilder
 import org.opentrafficmap.citstogo.intersection.IntersectionSnapshot
@@ -48,19 +15,21 @@ import org.opentrafficmap.citstogo.protocol.CitsPacket
 import org.opentrafficmap.citstogo.protocol.CtgFrameEncoder
 import org.opentrafficmap.citstogo.protocol.CtgInboundFrame
 import org.opentrafficmap.citstogo.protocol.FirmwareStatistics
-import org.opentrafficmap.citstogo.util.parcelableExtra
-import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class SessionEngine(
-    private val host: Service,
     private val handler: Handler,
     private val repository: AndroidSessionRepository,
-) : ContextWrapper(host.applicationContext) {
+    private val settings: AppSettings,
+    private val stationHistory: StationHistoryStorage,
+    private val resources: ForegroundResources,
+    private val transports: AndroidSessionTransports,
+    private val documents: AndroidPcapDocuments,
+    camLocation: AndroidCamLocation,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var latestStartId = 0
     private var destroyed = false
-    private val resources = ForegroundResources(host)
     private val sources = SourceLifecycle()
     private var nextSessionId = 0L
     private val activeSession: SourceSession?
@@ -70,12 +39,15 @@ internal class SessionEngine(
             SourceState.Idle -> null
         }
     private var connection: ConnectionNode? = null
+    private var closingConnection: Job? = null
     private var replay: ReplayNode? = null
+    private val closingReplays = mutableSetOf<Job>()
     private var recorder: RecorderNode? = null
     private val finalizingRecorders = linkedSetOf<RecorderNode>()
     private var completedRecorderState = RecorderState()
     private var publisher: MqttPublisherNode? = null
     private var publisherStartupError: String? = null
+    private var stopObservingMqttEnabled: (() -> Unit)? = null
     private val observationMailbox = FrameMailbox(4096, dropOldest = true)
     private val observationScheduled = AtomicBoolean(false)
     private val graph = FrameGraph(FrameSink { frame ->
@@ -89,19 +61,17 @@ internal class SessionEngine(
     private var lastLog = ""
 
     private val logger = java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.Bridge")
-    private lateinit var usbManager: UsbManager
-    private val cam: CamController = CamController(this, handler, getSharedPreferences(PREFS, MODE_PRIVATE),
+    private val cam: CamController = CamController(camLocation, handler, settings,
         connected = { sources.state.value.connected }, hasTxApproval = ::hasTxApproval,
         updateForeground = { reconcileHost() }, transmit = { queueTransmit(it, TxKind.Cam) },
         publishStatus = ::publishStatus, reportError = ::reportError)
     private val camEnabled get() = cam.enabled
-    private val serial: CtgByteTransport? get() = connection?.connectedTransport
     private val replayWanted: Boolean get() = sources.state.value.replaying
 
     private val connectionWanted get() = sources.live != null
     private val connectionMode get() = sources.live?.intent?.mode ?: ConnectionMode.USB
     private var forwarding = ForwardingPolicy.Disabled
-    private var mqttEnabledByUser = true
+    private var mqtt = MqttSettings()
     private var selectedDeviceName: String? = null
     /** Device the service has already shown the USB permission prompt for in this connection. */
     private var permissionRequestedDeviceName: String? = null
@@ -111,10 +81,6 @@ internal class SessionEngine(
     private val autoUnplugStop = Runnable {
         if (sources.state.value.shouldStopAfterUnplug) stopEverything(AutoRecording.UNPLUGGED_NOTICE)
     }
-    private var mqttUri = ""
-    private var nodeId = ""
-    private var mqttMaxQueueLength = DEFAULT_MQTT_MAX_QUEUE_LENGTH
-    private var mqttMaxQueueAgeMs = DEFAULT_MQTT_MAX_QUEUE_AGE_MS
     private var lastPacketStatusElapsedMs = 0L
     /** When the last "TX queue is full" status went out; see [TX_QUEUE_FULL_STATUS_INTERVAL_MS]. */
     private var lastTxQueueFullStatusElapsedMs = 0L
@@ -153,52 +119,48 @@ internal class SessionEngine(
     private var txSuccessful = 0L
     private var txFailed = 0L
     private var camSent = 0L
-    private val discoveredMacAddresses = mutableSetOf<String>()
+    private var discoveredMacAddresses = mutableSetOf<String>()
 
     /** Per-station discovery detail, persisted so the table survives restarts. */
-    private val stationStore = StationStoreNode()
+    private var stationStore = StationStoreNode()
+    private var historyWriter: StationHistoryWriter? = null
+    private var checkpointAddresses: Set<String>? = null
     private var storedStationsGeneration = -1L
     private var macAddressesDirty = false
     private var lastStationsPublishedElapsedMs = 0L
     private var stationsPublishForced = true
 
-    private val usbReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (destroyed) return
-            when (intent.action) {
-                UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-                    logger.info("USB device attached")
-                    val device = intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-                    if (device != null) handleDiscoveredDevice(device)
-                    if (connectionWanted && connectionMode == ConnectionMode.USB && connection == null &&
-                        device != null && findDevice(selectedDeviceName)?.deviceName == device.deviceName
-                    ) {
-                        selectedDeviceName = device.deviceName
-                        permissionRequestedDeviceName = null
-                        scheduleConnectionReconnect(0)
+    private var stopObservingUsb: (() -> Unit)? = null
+
+    private fun onUsbEvent(event: UsbEvent) {
+        if (destroyed) return
+        when (event) {
+            is UsbEvent.Attached -> {
+                val device = event.device ?: return
+                handleDiscoveredDevice(device)
+                if (connectionWanted && connectionMode == ConnectionMode.USB && connection == null &&
+                    findDevice(selectedDeviceName)?.name == device.name
+                ) {
+                    selectedDeviceName = device.name
+                    permissionRequestedDeviceName = null
+                    scheduleConnectionReconnect(0)
+                }
+            }
+            is UsbEvent.Detached -> {
+                if (connectionMode == ConnectionMode.USB && (event.deviceName == null || event.deviceName == selectedDeviceName)) {
+                    permissionRequestedDeviceName = null
+                    closeSerial("USB device detached")
+                    if (connectionWanted) {
+                        scheduleConnectionReconnect(2_000)
+                        scheduleAutoUnplugStop()
                     }
                 }
-                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                    logger.info("USB device detached")
-                    val device = intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-                    if (connectionMode == ConnectionMode.USB && (device == null || device.deviceName == selectedDeviceName)) {
-                        permissionRequestedDeviceName = null
-                        closeSerial("USB device detached")
-                        if (connectionWanted && connectionMode == ConnectionMode.USB) {
-                            scheduleConnectionReconnect(2_000)
-                            scheduleAutoUnplugStop()
-                        }
-                    }
-                }
-                ACTION_USB_PERMISSION -> {
-                    logger.info("USB permission result: granted=${intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)}")
-                    // Either answer ends the wait: granted opens the port right away, denied falls
-                    // back to the slow reconnect poll without nagging the user with another prompt.
-                    val device = intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-                    if (sources.live?.link == LinkState.WaitingForPermission &&
-                        connectionMode == ConnectionMode.USB && device?.deviceName == selectedDeviceName
-                    ) scheduleConnectionReconnect(0)
-                }
+            }
+            is UsbEvent.PermissionResult -> {
+                // A denial ends the wait too, but the reconnect check must not ask again.
+                if (sources.live?.link == LinkState.WaitingForPermission &&
+                    connectionMode == ConnectionMode.USB && event.deviceName == selectedDeviceName
+                ) scheduleConnectionReconnect(0)
             }
         }
     }
@@ -206,8 +168,7 @@ internal class SessionEngine(
     private val maintenance = object : Runnable {
         override fun run() {
             if (destroyed) return
-            persistStationsIfDue()
-            persistMacAddressesIfDue()
+            persistDiscovery()
             srem.prunePendingSremRequests()
             publishStatus(null)
             resources.updateNotification(::notificationSummary)
@@ -215,49 +176,35 @@ internal class SessionEngine(
         }
     }
 
-    fun initialize() {
+    fun initialize(history: RestoredStationHistory, spool: Result<MqttSpool>) {
         repository.attach(this)
-        usbManager = getSystemService(USB_SERVICE) as UsbManager
         try {
-            val node = MqttPublisherNode(scope, openAndroidMqttSpool(this), BuildConfig.VERSION_NAME, SystemClock::elapsedRealtime)
+            val node = MqttPublisherNode(scope, spool.getOrThrow(), BuildConfig.VERSION_NAME, SystemClock::elapsedRealtime)
             publisher = node
             observePhase(node.broker) { publisher === node }
         } catch (e: Exception) {
             publisherStartupError = "MQTT spool unavailable: ${e.message ?: e.javaClass.simpleName}"
             logger.log(java.util.logging.Level.WARNING, publisherStartupError, e)
         }
-        nodeId = loadOrCreateNodeId()
+        stopObservingMqttEnabled = settings.observeMqttEnabled {
+            handler.post {
+                if (!destroyed && connectionWanted) setMqttEnabledByUser(settings.mqttEnabled)
+            }
+        }
+        mqtt = settings.mqtt()
         cam.initialize()
         observePhase(cam.phase) { true }
-        loadMqttSettings()
-        discoveredMacAddresses.addAll(loadDiscoveredMacAddresses())
+        stationStore = StationStoreNode(history.stations)
+        discoveredMacAddresses = history.macAddresses
         discoveredDevices = discoveredMacAddresses.size.toLong()
-        stationStore.restore(getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_DISCOVERED_STATIONS, null))
-        stationStore.seedMacAddresses(discoveredMacAddresses)
         storedStationsGeneration = stationStore.generation
-        resources.createChannels()
-        registerReceiverCompat(usbReceiver, IntentFilter().apply {
-            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
-            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-            addAction(ACTION_USB_PERMISSION)
+        historyWriter = StationHistoryWriter(scope, stationHistory::save, onFailure = { error ->
+            logger.log(java.util.logging.Level.WARNING, "Could not persist discovery state", error)
         })
-        scanKnownUsbDevices()
+        resources.createChannels()
+        stopObservingUsb = transports.observeUsb(handler, ::onUsbEvent)
+        transports.usbDevices().forEach(::handleDiscoveredDevice)
         publishStatus(null)
-    }
-
-    fun initializationFailed(error: Exception) {
-        destroyed = true
-        handler.removeCallbacksAndMessages(null)
-        runCatching { unregisterReceiver(usbReceiver) }
-        cam.close()
-        runCatching { publisher?.close() }
-        scope.cancel()
-        resources.releaseWakeLock()
-        val message = "Session engine initialization failed: ${error.message ?: error.javaClass.simpleName}"
-        val previous = repository.state.value
-        repository.publish(this, previous.copy(runtime = previous.runtime.copy(lastError = message), logLine = message))
-        repository.detach(this)
-        host.stopSelf()
     }
 
     fun handle(command: SessionCommand, startId: Int) {
@@ -265,12 +212,9 @@ internal class SessionEngine(
         latestStartId = startId
         try {
             when (command) {
-                is SessionCommand.Start -> if (command.automatic) autoStartBridge(command.mode, command.deviceName,
-                    command.mqttUri, command.nodeId, command.maxQueueLength, command.maxQueueAgeMs,
-                    command.mqttEnabled, command.autoRecordTree.orEmpty()) else startBridge(command.mode, command.deviceName,
-                    command.mqttUri, command.nodeId, command.maxQueueLength, command.maxQueueAgeMs, command.mqttEnabled)
+                is SessionCommand.Start -> if (command.automatic) autoStartBridge(command)
+                    else startBridge(command.mode, command.deviceName)
                 SessionCommand.Stop -> { stopEverything(); return }
-                is SessionCommand.SetMqttEnabled -> setMqttEnabledByUser(command.enabled)
                 is SessionCommand.Record -> startPcap(command.uri)
                 SessionCommand.StopRecording -> stopPcap(log = true)
                 is SessionCommand.Replay -> startReplay(command)
@@ -304,7 +248,7 @@ internal class SessionEngine(
         }
         if (!policy.keepService) {
             handler.removeCallbacks(maintenance)
-            host.stopSelfResult(latestStartId)
+            resources.stop(latestStartId)
         }
     }
 
@@ -326,66 +270,59 @@ internal class SessionEngine(
      * status is still the default. A start that would disturb either is reported and dropped, leaving
      * what already runs untouched.
      */
-    private fun autoStartBridge(
-        requestedConnectionMode: ConnectionMode,
-        deviceName: String?,
-        requestedMqttUri: String,
-        requestedNodeId: String,
-        requestedMaxQueueLength: Int,
-        requestedMaxQueueAgeMs: Long,
-        requestedMqttEnabledByUser: Boolean,
-        autoPcapTreeUri: String,
-    ) {
+    private fun autoStartBridge(command: SessionCommand.Start) {
         if (connectionWanted || replayWanted) {
             publishStatus(AutoRecording.BUSY_NOTICE)
             return
         }
-        startBridge(
-            requestedConnectionMode,
-            deviceName,
-            requestedMqttUri,
-            requestedNodeId,
-            requestedMaxQueueLength,
-            requestedMaxQueueAgeMs,
-            requestedMqttEnabledByUser,
-            autoStarted = true,
-        )
-        if (AutoRecording.isTreeUri(autoPcapTreeUri)) startAutoPcap(autoPcapTreeUri)
+        startBridge(command.mode, command.deviceName, autoStarted = true)
+        command.autoRecordTree?.takeIf(AutoRecording::isTreeUri)?.let(::startAutoPcap)
     }
 
-    fun destroy() {
+    suspend fun destroy(initializationError: Exception? = null) {
         if (destroyed) return
         destroyed = true
         handler.removeCallbacksAndMessages(null)
-        runCatching { unregisterReceiver(usbReceiver) }
-        cam.close()
+        runCatching { stopObservingUsb?.invoke() }
+        runCatching { stopObservingMqttEnabled?.invoke() }
         try {
-            if (connectionWanted || replayWanted || camEnabled || recorder != null) stopBridge()
-            finalizingRecorders.lastOrNull()?.let { old ->
-                old.close()
-                completedRecorderState = old.state()
-                finalizingRecorders.clear()
+            val stopSession = connectionWanted || replayWanted || camEnabled || recorder != null
+            runCatching { cam.close() }.onFailure(::logCleanupFailure)
+            if (stopSession) runCatching { stopBridge() }.onFailure(::logCleanupFailure)
+            persistDiscovery()
+            coroutineScope {
+                launch(Dispatchers.IO) { runCatching { publisher?.close() }.onFailure(::logCleanupFailure) }
+                launch { historyWriter?.finish() }
+                closingConnection?.join()
+                closingReplays.toList().joinAll()
+                finalizingRecorders.lastOrNull()?.let { old ->
+                    old.finish().join()
+                    completedRecorderState = old.state()
+                    finalizingRecorders.clear()
+                }
             }
-            runCatching { persistStations(); persistMacAddressesIfDue() }
-                .onFailure { logger.log(java.util.logging.Level.WARNING, "Could not persist discovery state", it) }
-            runCatching { publisher?.close() }
-            publishStatus(null)
+            if (initializationError == null) publishStatus(null) else {
+                repository.attach(this)
+                val previous = repository.state.value
+                val message = "Session engine initialization failed: ${initializationError.message ?: initializationError.javaClass.simpleName}"
+                repository.publish(this, previous.copy(runtime = previous.runtime.copy(lastError = message), logLine = message))
+                resources.stopAfterInitializationFailure()
+            }
         } finally {
             scope.cancel()
-            resources.releaseWakeLock()
-            resources.clear()
+            runCatching { resources.releaseWakeLock() }.onFailure(::logCleanupFailure)
+            runCatching { resources.clear() }.onFailure(::logCleanupFailure)
             repository.detach(this)
         }
+    }
+
+    private fun logCleanupFailure(error: Throwable) {
+        logger.log(java.util.logging.Level.WARNING, "Could not finish session cleanup", error)
     }
 
     private fun startBridge(
         requestedConnectionMode: ConnectionMode,
         deviceName: String?,
-        requestedMqttUri: String,
-        requestedNodeId: String,
-        requestedMaxQueueLength: Int,
-        requestedMaxQueueAgeMs: Long,
-        requestedMqttEnabledByUser: Boolean,
         autoStarted: Boolean = false,
     ) {
         if (connectionWanted || replayWanted || camEnabled) stopBridge()
@@ -398,16 +335,7 @@ internal class SessionEngine(
         handler.removeCallbacks(autoUnplugStop)
         selectedDeviceName = deviceName?.takeIf { it.isNotBlank() }
         permissionRequestedDeviceName = null
-        if (requestedNodeId.isNotBlank()) {
-            nodeId = requestedNodeId.trim()
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_NODE_ID, nodeId).apply()
-        }
-        updateMqttQueueSettings(requestedMaxQueueLength, requestedMaxQueueAgeMs)
-        mqttUri = requestedMqttUri.trim()
-        mqttEnabledByUser = requestedMqttEnabledByUser
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putBoolean(PREF_MQTT_ENABLED, mqttEnabledByUser)
-            .apply()
+        mqtt = settings.mqtt()
         applyMqttEnablement()
         // The foreground claim belongs to the work, not to the moment the service object happened to
         // be created. Teardown now drops it explicitly, so a start that arrives while an earlier stop
@@ -425,14 +353,8 @@ internal class SessionEngine(
     }
 
     private fun setMqttEnabledByUser(enabled: Boolean) {
-        mqttEnabledByUser = enabled
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putBoolean(PREF_MQTT_ENABLED, enabled)
-            .apply()
-        if (!connectionWanted) {
-            publishStatus(null)
-            return
-        }
+        if (mqtt.enabled == enabled) return
+        mqtt = mqtt.copy(enabled = enabled)
         applyMqttEnablement()
         publishStatus(
             when {
@@ -448,12 +370,13 @@ internal class SessionEngine(
      * whenever the setting changes so the toggle takes effect without restarting the capture.
      */
     private fun applyMqttEnablement() {
-        configurePublisher(if (mqttForwardingEnabled(mqttEnabledByUser, mqttUri)) ForwardingPolicy.Live else ForwardingPolicy.Disabled)
+        configurePublisher(if (mqttForwardingEnabled(mqtt.enabled, mqtt.brokerUri)) ForwardingPolicy.Live else ForwardingPolicy.Disabled)
     }
 
     private fun configurePublisher(policy: ForwardingPolicy) {
         forwarding = policy
-        val config = if (policy == ForwardingPolicy.Disabled) null else MqttConfiguration(mqttUri, nodeId, mqttMaxQueueLength, mqttMaxQueueAgeMs)
+        val config = if (policy == ForwardingPolicy.Disabled) null
+        else MqttConfiguration(mqtt.brokerUri, mqtt.nodeId, mqtt.queueLength, mqtt.queueAgeMs)
         if (config == null) graph.setPublisher(null)
         publisher?.configure(config)
         if (config != null) graph.setPublisher(publisher)
@@ -507,15 +430,15 @@ internal class SessionEngine(
             scheduleConnectionReconnect(2_000)
             return
         }
-        selectedDeviceName = device.deviceName
-        if (!usbManager.hasPermission(device)) {
+        selectedDeviceName = device.name
+        if (!transports.hasUsbPermission(device)) {
             sources.waiting(LinkState.WaitingForPermission)
             publishStatus("Grant USB permission in the app")
             requestUsbPermission(device)
             scheduleConnectionReconnect(2_000)
             return
         }
-        startConnectionNode(FrameSource.USB, { UsbCdcSerial(usbManager, device) }, { (it as UsbCdcSerial).open() })
+        startConnectionNode(FrameSource.USB, transports.usbOpening(device))
     }
 
     /**
@@ -523,49 +446,34 @@ internal class SessionEngine(
      * exists (for example right after plugging in, while the phone is still enumerating) recovers
      * on its own once the user taps Allow. The prompt is shown once per device connection; after a
      * denial the reconnect poll keeps waiting instead of nagging, and an explicit Start press or a
-     * fresh attach allows a new prompt again. The result arrives through [usbReceiver].
+     * fresh attach allows a new prompt again.
      */
-    private fun requestUsbPermission(device: UsbDevice) {
-        if (permissionRequestedDeviceName == device.deviceName) {
-            logger.fine("USB permission prompt already requested for ${device.deviceName}; waiting for grant or reattach")
-            return
-        }
-        permissionRequestedDeviceName = device.deviceName
-        logger.info("Requesting USB permission from service: ${ConnectionDiagnostics.usb(device, usbManager)}")
-        val intent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        runCatching {
-            usbManager.requestPermission(device, PendingIntent.getBroadcast(this, USB_PERMISSION_REQUEST_CODE, intent, flags))
-        }.onFailure { logger.log(java.util.logging.Level.SEVERE, "USB permission request failed", it) }
+    private fun requestUsbPermission(device: UsbReceiverDevice) {
+        if (permissionRequestedDeviceName == device.name) return
+        permissionRequestedDeviceName = device.name
+        transports.requestUsbPermission(device)
     }
 
     private fun openBluetooth() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED ||
-             checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED)) {
+        if (!transports.hasBluetoothPermission()) {
             sources.waiting(LinkState.WaitingForPermission)
             lastError = "Grant Bluetooth permission in the app"
             publishStatus(lastError)
             scheduleConnectionReconnect(2_000)
             return
         }
-        startConnectionNode(FrameSource.BLUETOOTH, { BleGattSerial(this) }, { (it as BleGattSerial).connect() })
+        startConnectionNode(FrameSource.BLUETOOTH, transports.bluetoothOpening())
     }
 
-    private fun startConnectionNode(source: FrameSource, factory: () -> CtgByteTransport, opener: (CtgByteTransport) -> Unit) {
+    private fun startConnectionNode(source: FrameSource, opening: TransportOpening) {
         val token = SourceSession(++nextSessionId, source)
         sources.opening(token.id)
         lastError = ""
-        val node = ConnectionNode(scope, token, factory, opener, SystemClock::elapsedRealtime, System::currentTimeMillis,
+        val node = ConnectionNode(scope, token, opening.create, opening.open, SystemClock::elapsedRealtime, System::currentTimeMillis,
             onReady = { owner -> handler.post {
-                if (destroyed || connection !== owner) {
-                    owner.close()
-                    return@post
-                }
+                if (destroyed || connection !== owner) return@post
                 try {
-                    val transport = checkNotNull(owner.connectedTransport)
-                    if (!sources.connected(token.id, transport.description())) return@post
+                    if (!sources.connected(token.id, checkNotNull(owner.description))) return@post
                     graph.activate(token)
                     reconcileHost()
                     handler.removeCallbacks(autoUnplugStop)
@@ -579,6 +487,7 @@ internal class SessionEngine(
             onTx = { owner, result -> handler.post { if (connection === owner && !destroyed) handleTxResult(result) } },
             onProtocolError = { owner, message -> handler.post { if (connection === owner && !destroyed) handleProtocolError(message) } },
             onStatistics = { owner, statistics -> handler.post { if (connection === owner && !destroyed) handleFirmwareStatistics(statistics) } },
+            previousClose = closingConnection,
         )
         connection = node
         publishStatus(null)
@@ -592,9 +501,18 @@ internal class SessionEngine(
             sources.waiting(LinkState.WaitingForDevice)
             graph.deactivate()
             observationMailbox.discard()
+            val close = old.retire(scope)
+            closingConnection = close
+            srem.cancel("SREM canceled: connection lost")
+            close.invokeOnCompletion {
+                handler.post {
+                    if (!destroyed && closingConnection === close) {
+                        closingConnection = null
+                        publishStatus(null)
+                    }
+                }
+            }
         }
-        if (old != null) srem.cancel("SREM canceled: connection lost")
-        old?.close()
         if (old != null && camEnabled) cam.stop()
         resources.releaseWakeLock()
         if (resources.work == ForegroundWork.LocationAndDevice) {
@@ -668,12 +586,11 @@ internal class SessionEngine(
         cachedMap = null
         lastLiveMapSnapshotElapsedMs = 0L
         replayPackets = 0
-        if (command.nodeId.isNotBlank()) nodeId = command.nodeId.trim()
-        mqttUri = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_MQTT_URI, DEFAULT_MQTT_URI).orEmpty()
-        configurePublisher(if (command.publish && mqttForwardingEnabled(true, mqttUri)) ForwardingPolicy.Replay else ForwardingPolicy.Disabled)
+        mqtt = settings.mqtt()
+        configurePublisher(if (command.publish && mqttForwardingEnabled(true, mqtt.brokerUri)) ForwardingPolicy.Replay else ForwardingPolicy.Disabled)
         val token = SourceSession(++nextSessionId, FrameSource.PCAP)
         val node = ReplayNode(scope, token,
-            open = { requireNotNull(contentResolver.openInputStream(Uri.parse(command.uri))) { "Could not open PCAP" } },
+            open = { documents.openReplay(command.uri) },
             elapsedUs = { SystemClock.elapsedRealtimeNanos() / 1000 }, wallMs = System::currentTimeMillis,
             emit = { graph.emit(it) }, finished = { owner, error -> handler.post {
                 if (replay === owner && !destroyed) finishReplay(error)
@@ -711,7 +628,9 @@ internal class SessionEngine(
         replay = null
         graph.deactivate()
         observationMailbox.discard()
-        old.close()
+        val close = old.retire(scope)
+        closingReplays += close
+        close.invokeOnCompletion { handler.post { closingReplays.remove(close) } }
         configurePublisher(ForwardingPolicy.Disabled)
         reconcileHost()
         if (log) {
@@ -795,9 +714,7 @@ internal class SessionEngine(
     }
 
     private fun revokeTxApproval() {
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putBoolean(PREF_TX_APPROVED, false)
-            .apply()
+        settings.txApproved = false
         cam.stop()
         srem.cancel("SREM canceled: approval revoked")
         connection?.clearTx()
@@ -835,24 +752,10 @@ internal class SessionEngine(
      * that turns it down gets the unspecific one, which every provider accepts.
      */
     private fun startAutoPcap(treeUriString: String) {
-        val treeUri = Uri.parse(treeUriString)
         val fileName = AutoRecording.fileName(System.currentTimeMillis())
         stopPcap(log = false)
-        startRecorder {
-            val parent = DocumentsContract.buildDocumentUriUsingTree(
-                treeUri, DocumentsContract.getTreeDocumentId(treeUri),
-            )
-            val document = createInTree(parent, fileName, AutoRecording.MIME_TYPE)
-                ?: createInTree(parent, fileName, "application/octet-stream")
-                ?: throw java.io.IOException("Could not create auto PCAP in ${AutoRecording.folderLabel(treeUriString)}")
-            openPcapOutput(document)
-        }
+        startRecorder { documents.createRecording(treeUriString, fileName) }
     }
-
-    private fun createInTree(parent: Uri, displayName: String, mimeType: String): Uri? =
-        runCatching { DocumentsContract.createDocument(contentResolver, parent, mimeType, displayName) }
-            .onFailure { logger.log(java.util.logging.Level.SEVERE, "Auto PCAP create failed", it) }
-            .getOrNull()
 
     private fun startPcap(uriString: String) {
         if (uriString.isBlank()) {
@@ -867,11 +770,8 @@ internal class SessionEngine(
             publishStatus("PCAP recording armed")
             return
         }
-        startRecorder { openPcapOutput(Uri.parse(uriString)) }
+        startRecorder { documents.openRecording(uriString) }
     }
-
-    private fun openPcapOutput(uri: Uri): java.io.OutputStream =
-        requireNotNull(contentResolver.openOutputStream(uri, "w")) { "Could not open output stream" }
 
     private fun startRecorder(open: () -> java.io.OutputStream) {
         val node = RecorderNode(scope, open, onFailure = { owner, error -> handler.post {
@@ -956,42 +856,15 @@ internal class SessionEngine(
         handler.postDelayed(autoUnplugStop, AUTO_UNPLUG_STOP_MS)
     }
 
-    private fun findDevice(deviceName: String?): UsbDevice? {
-        val devices = usbManager.deviceList.values.toList()
-        logger.fine("USB selection: requested=$deviceName attached=${devices.size}")
-        devices.forEach { logger.fine("USB candidate: ${ConnectionDiagnostics.usb(it, usbManager)}") }
-        if (devices.isEmpty()) {
-            logger.fine("No USB devices enumerated; waiting for attach")
-            return null
-        }
-        if (deviceName != null) {
-            devices.firstOrNull { it.deviceName == deviceName }?.let {
-                logger.fine("Using selected USB device ${it.deviceName}")
-                return it
-            }
-            logger.warning("Selected USB device $deviceName is absent; falling back to available device")
-        }
-        return (devices.firstOrNull { it.isCitsDevice() } ?: devices.first().takeUnless { autoStartedConnection })?.also {
-            logger.info("USB fallback selection: ${ConnectionDiagnostics.usb(it, usbManager)}")
-        }
+    private fun findDevice(deviceName: String?): UsbReceiverDevice? {
+        val devices = transports.usbDevices()
+        return devices.firstOrNull { it.name == deviceName }
+            ?: devices.firstOrNull { it.isCitsReceiver }
+            ?: if (autoStartedConnection) null else devices.firstOrNull()
     }
 
-    private fun scanKnownUsbDevices() {
-        usbManager.deviceList.values.forEach { handleDiscoveredDevice(it) }
-    }
-
-    private fun handleDiscoveredDevice(device: UsbDevice) {
-        logger.fine("USB discovery: ${ConnectionDiagnostics.usb(device, usbManager)} recognized=${device.isCitsDevice()}")
-        if (!device.isCitsDevice()) return
-        val message = "C-ITS device discovered: ${device.discoveryLabel()}"
-        publishStatus(message)
-    }
-
-    private fun UsbDevice.isCitsDevice(): Boolean = vendorId == ESPRESSIF_VENDOR_ID
-
-    private fun UsbDevice.discoveryLabel(): String {
-        val product = listOfNotNull(manufacturerName, productName).joinToString(" ").ifBlank { deviceName }
-        return "$product (vid=%04x pid=%04x)".format(vendorId, productId)
+    private fun handleDiscoveredDevice(device: UsbReceiverDevice) {
+        if (device.isCitsReceiver) publishStatus("C-ITS device discovered: ${device.label}")
     }
 
     private fun publishStatus(log: String?) {
@@ -1002,22 +875,23 @@ internal class SessionEngine(
             }
         }
         refreshIntersectionSnapshots()
-        val mqtt = publisher?.state() ?: PublisherState(error = publisherStartupError)
+        val publisherState = publisher?.state() ?: PublisherState(error = publisherStartupError)
         val graphState = graph.stats()
         val runtime = SessionRuntime(
             source = sources.state.value,
             recording = recordingState(),
-            publisher = mqtt.copy(forwarding = forwarding),
+            publisher = publisherState.copy(forwarding = forwarding),
             capture = CaptureMetrics(
                 packets = graphState.received, replayPackets = if (replayWanted) graphState.replayed else replayPackets,
                 truncated = graphState.truncated, transportDropped = graphState.gaps,
                 observationDropped = observationMailbox.dropped(), protocolErrors = protocolErrors,
                 discoveredDevices = discoveredDevices, firmwareStatistics = firmwareStatistics,
-                bleDebugParameters = (serial as? BleGattSerial)?.debugParameters(),
+                bleDebugParameters = transports.bluetoothDiagnostics(connection?.connectedTransport),
                 intersectionDiagnostics = intersectionStore.diagnostics(), lastPacketSummary = lastPacketSummary,
             ),
             tx = TransmissionState(txRequested, txSuccessful, txFailed, cam.phase.value, camSent, lastTxSummary),
-            srem = srem.state.value, lastError = lastError, nodeId = nodeId,
+            srem = srem.state.value, lastError = lastError, nodeId = mqtt.nodeId,
+            transportClosing = closingConnection?.isCompleted == false,
         )
         if (shouldPublishStations()) cachedStations = stationStore.snapshot()
         if (liveMapSnapshotDue()) cachedMap = liveMapStore.snapshot(System.currentTimeMillis())
@@ -1048,23 +922,18 @@ internal class SessionEngine(
 
     private fun sendStationDiscoveryNotification(macAddress: String) {
         if (!sources.state.value.active) return
-        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_NOTIFY_STATION_DISCOVERY, true)) return
+        if (!settings.notifyStationDiscovery) return
         resources.stationDiscovered(macAddress)
     }
 
     private fun hasConnectedDevicePrerequisite(): Boolean = when (connectionMode) {
-        ConnectionMode.USB -> findDevice(selectedDeviceName)?.let { usbManager.hasPermission(it) } == true
-        ConnectionMode.BLUETOOTH -> Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-            (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
-             checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED)
+        ConnectionMode.USB -> findDevice(selectedDeviceName)?.let(transports::hasUsbPermission) == true
+        ConnectionMode.BLUETOOTH -> transports.hasBluetoothPermission()
     }
 
-    private fun notificationSummary(): String {
-        return listOfNotNull(
-            sourceLabel(sources.state.value), brokerLabel(publisher?.broker?.value?.phase ?: BrokerPhase.Disabled),
-            recordingLabel(recordingState()), "CAM active".takeIf { camEnabled },
-        ).joinToString(" | ")
-    }
+    private fun notificationSummary(): String = resources.summary(
+        sources.state.value, publisher?.broker?.value?.phase ?: BrokerPhase.Disabled, recordingState(), camEnabled,
+    )
 
     private fun recordingState() = RecordingState(
         armed = repository.armedRecordingUri != null,
@@ -1112,55 +981,20 @@ internal class SessionEngine(
         handler.post(maintenance)
     }
 
-    private fun loadOrCreateNodeId(): String {
-        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        prefs.getString(PREF_NODE_ID, null)?.takeIf { it.isNotBlank() }?.let { return it }
-        val bytes = ByteArray(6)
-        SecureRandom().nextBytes(bytes)
-        val generated = bytes.joinToString("") { "%02x".format(it) }
-        prefs.edit().putString(PREF_NODE_ID, generated).apply()
-        return generated
-    }
-
-    private fun loadDiscoveredMacAddresses(): Set<String> =
-        getSharedPreferences(PREFS, MODE_PRIVATE)
-            .getStringSet(PREF_DISCOVERED_MAC_ADDRESSES, emptySet())
-            ?.filterTo(mutableSetOf()) { it.isNotBlank() }
-            ?: emptySet()
-
-    private fun storeDiscoveredMacAddresses() {
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putStringSet(PREF_DISCOVERED_MAC_ADDRESSES, discoveredMacAddresses.toSet())
-            .apply()
-    }
-
-    /** Writes the discovery table to storage, but only while a packet changed something. */
-    private fun persistStationsIfDue() {
-        if (stationStore.generation == storedStationsGeneration) return
-        persistStations()
-    }
-
-    /**
-     * Writes the seen-address table on the maintenance tick rather than from the packet that noticed a
-     * new station.
-     *
-     * The table is the whole history, so each write serialises all of it: done per station, that is a
-     * growing copy on the thread whose job is to keep the transport drained, and it grows all day in a
-     * deployment where receivers rotate their addresses. The counter the interface shows is untouched,
-     * since it reads the set in memory, and the teardown path flushes what the tick has not reached.
-     */
-    private fun persistMacAddressesIfDue() {
-        if (!macAddressesDirty) return
+    /** Persist changed records together on maintenance, clear, or teardown. */
+    private fun persistDiscovery(forceStations: Boolean = false) {
+        val writer = historyWriter ?: return
+        val generation = stationStore.generation
+        val stationsChanged = forceStations || generation != storedStationsGeneration
+        if (!stationsChanged && !macAddressesDirty) {
+            writer.retryFailed()
+            return
+        }
+        val addresses = checkpointAddresses?.takeUnless { macAddressesDirty } ?: discoveredMacAddresses.toSet()
+        checkpointAddresses = addresses
+        writer.submit(stationStore.persistenceSnapshot(), addresses)
+        storedStationsGeneration = generation
         macAddressesDirty = false
-        storeDiscoveredMacAddresses()
-    }
-
-    private fun persistStations() {
-        val json = stationStore.encode()
-        storedStationsGeneration = stationStore.generation
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putString(PREF_DISCOVERED_STATIONS, json)
-            .apply()
     }
 
     /**
@@ -1170,43 +1004,16 @@ internal class SessionEngine(
      */
     private fun clearDiscoveredStations(includeRoadSideUnits: Boolean) {
         stationStore.clear(keepRoadSideUnits = !includeRoadSideUnits)
-        val kept = stationStore.snapshot().stations.mapTo(HashSet()) { it.macAddress }
+        val kept = stationStore.persistenceSnapshot().mapTo(HashSet()) { it.macAddress }
         discoveredMacAddresses.retainAll(kept)
         discoveredDevices = discoveredMacAddresses.size.toLong()
         stationsPublishForced = true
-        persistStations()
-        storeDiscoveredMacAddresses()
-        macAddressesDirty = false
+        macAddressesDirty = true
+        persistDiscovery(forceStations = true)
         publishStatus("Discovery table cleared")
     }
 
-    private fun loadMqttSettings() {
-        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        mqttEnabledByUser = prefs.getBoolean(PREF_MQTT_ENABLED, true)
-        mqttMaxQueueLength = prefs.getInt(PREF_MQTT_MAX_QUEUE_LENGTH, DEFAULT_MQTT_MAX_QUEUE_LENGTH).coerceAtLeast(1)
-        mqttMaxQueueAgeMs = prefs.getLong(PREF_MQTT_MAX_QUEUE_AGE_MS, DEFAULT_MQTT_MAX_QUEUE_AGE_MS).coerceAtLeast(0L)
-    }
-
-    private fun updateMqttQueueSettings(maxQueueLength: Int, maxQueueAgeMs: Long) {
-        mqttMaxQueueLength = maxQueueLength.coerceAtLeast(1)
-        mqttMaxQueueAgeMs = maxQueueAgeMs.coerceAtLeast(0L)
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putInt(PREF_MQTT_MAX_QUEUE_LENGTH, mqttMaxQueueLength)
-            .putLong(PREF_MQTT_MAX_QUEUE_AGE_MS, mqttMaxQueueAgeMs)
-            .apply()
-    }
-
-    private fun hasTxApproval(): Boolean =
-        getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_TX_APPROVED, false)
-
-    private fun registerReceiverCompat(receiver: BroadcastReceiver, filter: IntentFilter) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(receiver, filter, null, handler, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(receiver, filter, null, handler)
-        }
-    }
+    private fun hasTxApproval(): Boolean = settings.txApproved
 
     private companion object {
         /** Minimum time between status broadcasts that include the station table. */
@@ -1214,14 +1021,11 @@ internal class SessionEngine(
 
         /** How long an automatic capture waits for a receiver that was pulled out before it ends. */
         private const val AUTO_UNPLUG_STOP_MS = 10_000L
-        /** Distinct from the activity's permission prompt codes 20..22. */
-        private const val USB_PERMISSION_REQUEST_CODE = 23
         private const val MAINTENANCE_INTERVAL_MS = 2_000L
         private const val PACKET_STATUS_INTERVAL_MS = 100L
         /** How often a persistently full TX queue may repeat itself in a status broadcast. */
         private const val TX_QUEUE_FULL_STATUS_INTERVAL_MS = 1_000L
         private const val LIVE_MAP_SNAPSHOT_INTERVAL_MS = 1_000L
-        private const val ESPRESSIF_VENDOR_ID = 0x303A
     }
 
     private data class PendingTx(val packet: ByteArray, val kind: TxKind, val sremRequestId: Int?)

@@ -27,7 +27,8 @@ internal class ConnectionNode(
     private val onTx: (ConnectionNode, CtgInboundFrame.TxResult) -> Unit,
     private val onProtocolError: (ConnectionNode, String) -> Unit,
     private val onStatistics: (ConnectionNode, FirmwareStatistics) -> Unit,
-    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val previousClose: Job? = null,
 ) : Closeable {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]) + dispatcher)
     private val lifecycle = MutableStateFlow(AttemptPhase.Created)
@@ -36,17 +37,22 @@ internal class ConnectionNode(
     private val tx = Channel<TxEnvelope>(64)
     val connectedTransport: CtgByteTransport?
         get() = transport.get().takeIf { phase.value == AttemptPhase.Ready || phase.value == AttemptPhase.Streaming }
+    @Volatile var description: String? = null
+        private set
 
     fun connect() {
         if (!lifecycle.compareAndSet(AttemptPhase.Created, AttemptPhase.Opening)) return
         scope.launch {
             var candidate: CtgByteTransport? = null
             try {
+                previousClose?.join()
+                ensureActive()
                 val opened = createTransport()
                 candidate = opened
                 transport.set(opened)
                 if (phase.value != AttemptPhase.Opening) return@launch
                 runInterruptible { openTransport(opened) }
+                description = opened.description()
                 if (!lifecycle.compareAndSet(AttemptPhase.Opening, AttemptPhase.Ready)) return@launch
                 onReady(this@ConnectionNode)
             } catch (e: CancellationException) { throw e }
@@ -103,11 +109,25 @@ internal class ConnectionNode(
             lifecycle.compareAndSet(AttemptPhase.Streaming, AttemptPhase.Failed)
         ) onFailure(this, error)
     }
-    override fun close() {
+    private fun invalidate(): CtgByteTransport? {
         lifecycle.value = AttemptPhase.Closed
         tx.cancel()
+        val opened = transport.getAndSet(null)
         scope.cancel()
+        return opened
+    }
+
+    fun retire(cleanupScope: CoroutineScope): Job {
+        val opened = invalidate()
+        return cleanupScope.launch(dispatcher) {
+            runCatching { opened?.close() }
+            previousClose?.join()
+            scope.coroutineContext[Job]?.join()
+        }
+    }
+
+    override fun close() {
         // Interrupts alone do not release native USB or GATT reads.
-        runCatching { transport.getAndSet(null)?.close() }
+        runCatching { invalidate()?.close() }
     }
 }

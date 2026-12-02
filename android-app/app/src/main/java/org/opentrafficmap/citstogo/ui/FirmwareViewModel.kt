@@ -54,10 +54,11 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
             deviceChanged(null)
             return null
         }
-        if (sessions.state.value.runtime.source.active) {
+        val runtime = sessions.state.value.runtime
+        if (runtime.receiverBusy) {
             handoff = UsbHandoff.StoppingCapture(device.deviceName)
             flashingState = flashingState.copy(message = "Stopping the receiver…", progress = 0f)
-            sessions.dispatch(SessionCommand.Stop)
+            if (runtime.source.active) sessions.dispatch(SessionCommand.Stop)
             stopTimeout = viewModelScope.launch {
                 delay(5_000)
                 handoff = null
@@ -76,7 +77,7 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
 
     fun receiverStopped(device: UsbDevice?): UsbDevice? {
         val expected = handoff as? UsbHandoff.StoppingCapture ?: return null
-        if (sessions.state.value.runtime.source.active) return null
+        if (sessions.state.value.runtime.receiverBusy) return null
         handoff = null
         stopTimeout?.cancel()
         if (device?.deviceName != expected.deviceName) {

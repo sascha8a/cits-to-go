@@ -199,6 +199,48 @@ internal object EngineScenarios {
         check(closed.get() && !ready.get() && node.connectedTransport == null && node.phase.value == AttemptPhase.Closed)
     }
 
+    fun replacementWaitsForNativeClose() = runBlocking {
+        val closeStarted = CompletableDeferred<Unit>()
+        val releaseClose = CountDownLatch(1)
+        val opened = AtomicBoolean(false)
+        fun transport(onClose: () -> Unit) = object : CtgByteTransport {
+            override fun description() = "fake"
+            override fun read(buffer: ByteArray, timeoutMs: Int) = 0
+            override fun writeAll(buffer: ByteArray, timeoutMs: Int) = Unit
+            override fun close() = onClose()
+        }
+
+        val firstReady = CompletableDeferred<Unit>()
+        val first = ConnectionNode(this, usb, {
+            transport {
+                closeStarted.complete(Unit)
+                check(releaseClose.await(5, TimeUnit.SECONDS))
+            }
+        }, {}, { 0L }, { 0L }, { firstReady.complete(Unit) }, { _, _ -> }, {}, { _, _ -> }, { _, _ -> }, { _, _ -> })
+        first.connect()
+        withTimeout(3_000) { firstReady.await() }
+        val closing = first.retire(this)
+
+        val replacementReady = CompletableDeferred<Unit>()
+        val replacement = ConnectionNode(this, SourceSession(3, FrameSource.USB), {
+            opened.set(true)
+            transport {}
+        }, {}, { 0L }, { 0L }, { replacementReady.complete(Unit) }, { _, _ -> }, {}, { _, _ -> }, { _, _ -> }, { _, _ -> },
+            dispatcher = Dispatchers.Unconfined, previousClose = closing)
+        try {
+            withTimeout(3_000) { closeStarted.await() }
+            check(first.phase.value == AttemptPhase.Closed)
+            replacement.connect()
+            check(!opened.get())
+            releaseClose.countDown()
+            withTimeout(3_000) { replacementReady.await() }
+            check(opened.get())
+        } finally {
+            releaseClose.countDown()
+            replacement.close()
+        }
+    }
+
     fun cancelOpeningReplay() = runBlocking {
         val entered = CountDownLatch(1)
         val ended = CountDownLatch(1)
@@ -244,7 +286,8 @@ fun main() {
         "recorder drain, PCAP round trip and replay EOF" to EngineScenarios::recordingAndReplay,
         "recorder failure" to EngineScenarios::recorderFailure,
         "recorder replacement during finalization" to EngineScenarios::recorderReplacementWaitsForFinalization,
-        "cancel opening transport" to EngineScenarios::cancelOpeningConnection,
+         "cancel opening transport" to EngineScenarios::cancelOpeningConnection,
+         "replacement waits for native close" to EngineScenarios::replacementWaitsForNativeClose,
         "cancel opening replay" to EngineScenarios::cancelOpeningReplay,
         "spool during broker failure" to EngineScenarios::brokerFailureDoesNotPreventSpooling,
         "MQTT spool concurrent eviction and recovery" to EngineScenarios::spoolOverflowDuringPublish)

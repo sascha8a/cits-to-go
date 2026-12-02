@@ -170,4 +170,8 @@
     <string name="cd_bluetooth_qr">Bluetooth QR code</string>
     <string name="cd_debug_info">Debug information</string>
     <string name="cd_revoke_approval">Revoke approval</string>
+    <string name="app_update_channel">App updates</string>
+    <string name="app_update_title">C-ITS to go %1$s is available</string>
+    <string name="app_update_body">Tap to open the new Codeberg release.</string>
+    <string name="app_update_details">A newer C-ITS to go release (%1$s) is available on Codeberg. Tap to view the release and download the update.</string>
 </resources>

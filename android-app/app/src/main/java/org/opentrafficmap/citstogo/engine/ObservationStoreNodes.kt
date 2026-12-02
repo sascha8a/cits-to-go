@@ -15,9 +15,7 @@ internal class StationStoreNode(private val store: StationDiscoveryStore = Stati
             observation.frame.packet.wallClockMs ?: observation.frame.observedAtMs)
     }
     fun snapshot() = StationSnapshot(store.snapshot(), store.roadSideUnits())
-    fun restore(json: String?) = store.restore(json)
-    fun seedMacAddresses(addresses: Collection<String>) = store.seedMacAddresses(addresses)
-    fun encode() = store.encode()
+    fun persistenceSnapshot() = store.persistenceSnapshot()
     fun clear(keepRoadSideUnits: Boolean) = store.clear(keepRoadSideUnits)
 }
 

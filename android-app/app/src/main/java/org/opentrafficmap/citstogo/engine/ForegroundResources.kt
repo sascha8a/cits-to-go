@@ -15,6 +15,12 @@ import android.os.PowerManager
 import org.opentrafficmap.citstogo.MainActivity
 import org.opentrafficmap.citstogo.bridge.CitsBridgeService
 import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.ACTION_STOP
+import org.opentrafficmap.citstogo.data.BrokerPhase
+import org.opentrafficmap.citstogo.data.RecordingState
+import org.opentrafficmap.citstogo.data.SourceState
+import org.opentrafficmap.citstogo.util.brokerLabel
+import org.opentrafficmap.citstogo.util.recordingLabel
+import org.opentrafficmap.citstogo.util.sourceLabel
 
 /** Applies coordinator decisions using the platform service, notification manager and wake lock. */
 internal class ForegroundResources(private val host: Service) {
@@ -23,6 +29,15 @@ internal class ForegroundResources(private val host: Service) {
     private var wakeLock: PowerManager.WakeLock? = null
     private var nextStationNotificationId = STATION_NOTIFICATION_ID_BASE
     private val stationNotificationIds = mutableListOf<Int>()
+
+    fun summary(source: SourceState, broker: BrokerPhase, recording: RecordingState, camEnabled: Boolean): String =
+        listOfNotNull(
+            host.sourceLabel(source), host.brokerLabel(broker), host.recordingLabel(recording),
+            "CAM active".takeIf { camEnabled },
+        ).joinToString(" | ")
+
+    fun stop(startId: Int) { host.stopSelfResult(startId) }
+    fun stopAfterInitializationFailure() { host.stopSelf() }
 
     fun apply(policy: HostPolicy, summary: () -> String) {
         if (policy.work != work) {

@@ -106,15 +106,13 @@ class StationDiscoveryStore(
             .map { it.toStation() }
     }
 
-    /** JSON for durable storage; the counterpart of [restore]. */
-    fun encode(): String = synchronized(this) {
-        val stations = JSONArray()
-        records.values.forEach { stations.put(it.toJson()) }
-        JSONObject()
-            .put(KEY_VERSION, JSON_VERSION)
-            .put(KEY_STATIONS, stations)
-            .toString()
+    /** A detached, unsorted copy. The persistence worker can encode it while the store changes. */
+    internal fun persistenceSnapshot(): List<DiscoveredStation> = synchronized(this) {
+        records.values.map { it.toStation() }
     }
+
+    /** JSON for durable storage; the counterpart of [restore]. */
+    fun encode(): String = encode(persistenceSnapshot())
 
     /**
      * Loads records written by [encode]. Addresses already in the store win, because they carry
@@ -210,20 +208,6 @@ class StationDiscoveryStore(
             geoNetworkingStationType = geoNetworkingStationType,
         )
 
-        fun toJson(): JSONObject = JSONObject()
-            .put("mac", macAddress)
-            .put("first", firstSeenMs)
-            .put("last", lastSeenMs)
-            .put("types", JSONObject().apply {
-                typeCounts.forEach { (type, count) -> put(type.messageId.toString(), count) }
-            })
-            .put("lastRssi", lastRssiDbm ?: JSONObject.NULL)
-            .put("bestRssi", bestRssiDbm ?: JSONObject.NULL)
-            .put("lat", latitudeE7 ?: JSONObject.NULL)
-            .put("lon", longitudeE7 ?: JSONObject.NULL)
-            .put("positionTime", positionTimeMs)
-            .put(KEY_GEONETWORKING_STATION_TYPE, geoNetworkingStationType ?: JSONObject.NULL)
-
         companion object {
             fun fromJson(json: JSONObject): Record {
                 val mac = json.getString("mac")
@@ -255,6 +239,26 @@ class StationDiscoveryStore(
     }
 
     companion object {
+        internal fun encode(records: List<DiscoveredStation>): String {
+            val stations = JSONArray()
+            records.forEach { record ->
+                stations.put(JSONObject()
+                    .put("mac", record.macAddress)
+                    .put("first", record.firstSeenMs)
+                    .put("last", record.lastSeenMs)
+                    .put("types", JSONObject().apply {
+                        record.typeCounts.forEach { (type, count) -> put(type.messageId.toString(), count) }
+                    })
+                    .put("lastRssi", record.lastRssiDbm ?: JSONObject.NULL)
+                    .put("bestRssi", record.bestRssiDbm ?: JSONObject.NULL)
+                    .put("lat", record.latitudeE7 ?: JSONObject.NULL)
+                    .put("lon", record.longitudeE7 ?: JSONObject.NULL)
+                    .put("positionTime", record.positionTimeMs)
+                    .put(KEY_GEONETWORKING_STATION_TYPE, record.geoNetworkingStationType ?: JSONObject.NULL))
+            }
+            return JSONObject().put(KEY_VERSION, JSON_VERSION).put(KEY_STATIONS, stations).toString()
+        }
+
         /** Enough addresses for a long drive through a city while bounding storage. */
         const val MAX_STATIONS = 500
 

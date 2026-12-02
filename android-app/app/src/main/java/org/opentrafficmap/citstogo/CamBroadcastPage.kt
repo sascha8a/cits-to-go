@@ -1,6 +1,7 @@
 package org.opentrafficmap.citstogo
 
-import org.opentrafficmap.citstogo.data.*
+import org.opentrafficmap.citstogo.ui.CamScreenStatus
+import org.opentrafficmap.citstogo.ui.CamUiState
 import org.opentrafficmap.citstogo.srem.SremProfile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -43,19 +44,12 @@ import androidx.core.content.ContextCompat
 import org.opentrafficmap.citstogo.cam.CamInterval
 
 @Composable
-fun CamBroadcastPage(
-    status: SessionRuntime,
-    logLine: String,
-    intervalMs: String,
+internal fun CamBroadcastPage(
+    state: CamUiState,
     onIntervalChange: (String) -> Unit,
-    debugMenuEnabled: Boolean,
-    randomizationEnabled: Boolean,
     onRandomizationEnabledChange: (Boolean) -> Unit,
-    randomizationIntervalSeconds: String,
     onRandomizationIntervalChange: (String) -> Unit,
     onConfigure: (Boolean) -> Unit,
-    vehicleProfile: SremProfile,
-    trailerProfiles: Set<SremProfile>,
     onVehicleProfileChange: (SremProfile) -> Unit,
 ) {
     Column(
@@ -63,38 +57,38 @@ fun CamBroadcastPage(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         VehicleProfileSelector(
-            profile = vehicleProfile,
-            trailerProfiles = trailerProfiles,
+            profile = state.profile,
+            trailerProfiles = state.trailerProfiles,
             onProfileChange = onVehicleProfileChange,
         )
         CamPanel(
-            status = status,
-            intervalMs = intervalMs,
+            status = state.status,
+            intervalMs = state.intervalMs,
             onIntervalChange = onIntervalChange,
-            debugMenuEnabled = debugMenuEnabled,
+            debugMenuEnabled = state.debugMenuEnabled,
             onConfigure = onConfigure,
         )
         // The interval is the one field a stress test drives below the standard, so the warning goes
         // next to it and follows what is typed rather than what was last started.
-        if (CamInterval.outsideStandard(intervalMs)) {
-            CamStressIntervalCard(debugMenuEnabled = debugMenuEnabled)
+        if (CamInterval.outsideStandard(state.intervalMs)) {
+            CamStressIntervalCard(debugMenuEnabled = state.debugMenuEnabled)
         }
         CamPrivacyPanel(
-            status = status,
-            randomizationEnabled = randomizationEnabled,
+            status = state.status,
+            randomizationEnabled = state.randomizationEnabled,
             onRandomizationEnabledChange = onRandomizationEnabledChange,
-            randomizationIntervalSeconds = randomizationIntervalSeconds,
+            randomizationIntervalSeconds = state.randomizationIntervalSeconds,
             onRandomizationIntervalChange = onRandomizationIntervalChange,
         )
     }
-    if (logLine.isNotBlank() || status.lastError.isNotBlank()) {
-        EventLog(logLine, status.lastError)
+    if (state.logLine.isNotBlank() || state.status.lastError.isNotBlank()) {
+        EventLog(state.logLine, state.status.lastError)
     }
 }
 
 @Composable
 private fun CamPanel(
-    status: SessionRuntime,
+    status: CamScreenStatus,
     intervalMs: String,
     onIntervalChange: (String) -> Unit,
     debugMenuEnabled: Boolean,
@@ -157,7 +151,7 @@ private fun CamPanel(
                 onValueChange = onIntervalChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                enabled = !status.tx.camEnabled,
+                enabled = !status.enabled,
                 label = { Text("Broadcast interval") },
                 suffix = { Text("ms") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -165,20 +159,20 @@ private fun CamPanel(
             )
 
             Button(
-                onClick = { onConfigure(!status.tx.camEnabled) },
-                enabled = status.source.connected,
+                onClick = { onConfigure(!status.enabled) },
+                enabled = status.connected,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = if (status.tx.camEnabled) {
+                colors = if (status.enabled) {
                     ButtonDefaults.buttonColors(containerColor = Color(ContextCompat.getColor(context, R.color.error)))
                 } else {
                     ButtonDefaults.buttonColors()
                 },
             ) {
                 Text(
-                    if (status.tx.camEnabled) "Stop CAM broadcast" else "Start CAM broadcast",
+                    if (status.enabled) "Stop CAM broadcast" else "Start CAM broadcast",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -285,7 +279,7 @@ private fun CamStressIntervalCard(debugMenuEnabled: Boolean) {
 
 @Composable
 private fun CamPrivacyPanel(
-    status: SessionRuntime,
+    status: CamScreenStatus,
     randomizationEnabled: Boolean,
     onRandomizationEnabledChange: (Boolean) -> Unit,
     randomizationIntervalSeconds: String,
@@ -334,7 +328,7 @@ private fun CamPrivacyPanel(
                         .padding(start = 12.dp),
                 ) {
                     // The switch cannot be moved while a broadcast runs, so the words fade with it.
-                    val rowAlpha = if (status.tx.camEnabled) DisabledContentAlpha else 1f
+                    val rowAlpha = if (status.enabled) DisabledContentAlpha else 1f
                     Text(
                         "Address randomization",
                         style = MaterialTheme.typography.titleMedium,
@@ -350,7 +344,7 @@ private fun CamPrivacyPanel(
                 Switch(
                     checked = randomizationEnabled,
                     onCheckedChange = onRandomizationEnabledChange,
-                    enabled = !status.tx.camEnabled,
+                    enabled = !status.enabled,
                     colors = citsSwitchColors(context),
                 )
             }
@@ -365,7 +359,7 @@ private fun CamPrivacyPanel(
                 onValueChange = onRandomizationIntervalChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                enabled = !status.tx.camEnabled && randomizationEnabled,
+                enabled = !status.enabled && randomizationEnabled,
                 label = { Text("Randomize every") },
                 placeholder = { Text("60") },
                 suffix = { Text("s") },

@@ -20,7 +20,7 @@ internal class ReplayNode(
     private val wallMs: () -> Long,
     private val emit: (EngineFrame) -> Unit,
     private val finished: (ReplayNode, Exception?) -> Unit,
-    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val opened: (ReplayNode) -> Unit = {},
 ) : Closeable {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]) + dispatcher)
@@ -60,9 +60,19 @@ internal class ReplayNode(
             finally { stream.set(null) }
         }
     }
-    override fun close() {
+    private fun invalidate(): InputStream? {
         lifecycle.value = PlaybackPhase.Closed
+        val input = stream.getAndSet(null)
         scope.cancel()
-        runCatching { stream.getAndSet(null)?.close() }
+        return input
+    }
+
+    fun retire(cleanupScope: CoroutineScope): Job {
+        val input = invalidate()
+        return cleanupScope.launch(dispatcher) { runCatching { input?.close() } }
+    }
+
+    override fun close() {
+        runCatching { invalidate()?.close() }
     }
 }
