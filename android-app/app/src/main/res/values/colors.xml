@@ -4,7 +4,6 @@
 
     <!-- Primary Brand Colors -->
     <color name="primary">#0F766E</color>
-    <color name="primary_variant">#075E54</color>
     <color name="primary_container">#E0F2F1</color>
     <color name="on_primary">#FFFFFF</color>
     <color name="on_primary_container">#00A67E</color>
@@ -71,8 +70,6 @@
     <!-- Info Colors -->
     <color name="info">#2563EB</color>
     <color name="info_variant">#224377</color>
-    <color name="info_container">#E5F1FA</color>
-    <color name="on_info_container">#315B78</color>
     <color name="on_info">#FFFFFF</color>
     <color name="on_info_variant">#FFFFFF</color>
     <color name="on_secondary_variant">#FFFFFF</color>
@@ -88,10 +85,6 @@
     <color name="border">#CAD7DE</color>
     <color name="border_active">#9DDED3</color>
     <color name="disabled">#B9BDC4</color>
-
-    <!-- Status Indicator -->
-    <color name="status_indicator_active">#00A67E</color>
-    <color name="status_indicator_inactive">#78909C</color>
 
     <!-- Lane Types (Intersection View) -->
     <color name="lane_vehicle">#334155</color>

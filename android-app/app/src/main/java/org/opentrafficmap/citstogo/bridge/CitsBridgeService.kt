@@ -130,15 +130,6 @@ class CitsBridgeService : Service() {
         const val EXTRA_SREM_HEADING = "sremHeading"
         const val EXTRA_SREM_POSITION_ACCURATE = "sremPositionAccurate"
         const val EXTRA_SREM_PROFILE = "sremProfile"
-        const val SREM_STATE_QUEUED = "queued"
-        const val SREM_STATE_TRANSMITTED = "transmitted"
-        const val SREM_STATE_ACKNOWLEDGED = "acknowledged"
-        const val SREM_STATE_PROCESSING = "processing"
-        const val SREM_STATE_WATCH_OTHER_TRAFFIC = "watchOtherTraffic"
-        const val SREM_STATE_GRANTED = "granted"
-        const val SREM_STATE_REJECTED = "rejected"
-        const val SREM_STATE_UNKNOWN_RESPONSE = "unknownResponse"
-        const val SREM_STATE_FAILED = "failed"
 
         const val INTERSECTION_MAX_AGE_MS = 30_000L
 

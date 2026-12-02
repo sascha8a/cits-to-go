@@ -8,7 +8,6 @@
 <resources>
     <!-- Primary Brand Colors -->
     <color name="primary">#2DD4BF</color>
-    <color name="primary_variant">#5EEAD4</color>
     <color name="primary_container">#12403B</color>
     <color name="on_primary">#03251F</color>
     <color name="on_primary_container">#99F6E4</color>
@@ -64,8 +63,6 @@
     <!-- Info Colors -->
     <color name="info">#60A5FA</color>
     <color name="info_variant">#93C5FD</color>
-    <color name="info_container">#1A3352</color>
-    <color name="on_info_container">#BFDBFE</color>
     <color name="on_info">#0B2545</color>
     <color name="on_info_variant">#0F172A</color>
     <color name="on_secondary_variant">#101A2B</color>
@@ -81,10 +78,6 @@
     <color name="border">#3B4C68</color>
     <color name="border_active">#2DD4BF</color>
     <color name="disabled">#55657E</color>
-
-    <!-- Status Indicator -->
-    <color name="status_indicator_active">#2DD4BF</color>
-    <color name="status_indicator_inactive">#64748B</color>
 
     <!-- Lane Types (Intersection View): lightness inverted so roads stay readable on the dark canvas -->
     <color name="lane_vehicle">#C3CFDF</color>
