@@ -1,8 +1,6 @@
 package org.opentrafficmap.citstogo.ui
 
 import android.hardware.usb.UsbDevice
-import android.net.Uri
-import org.opentrafficmap.citstogo.flashing.FirmwareRelease
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -24,18 +22,20 @@ import org.opentrafficmap.citstogo.cam.VehicleDimensions
 import org.opentrafficmap.citstogo.data.SessionCommand
 import org.opentrafficmap.citstogo.data.SessionRepository
 import org.opentrafficmap.citstogo.data.SessionSnapshot
-import org.opentrafficmap.citstogo.flashing.FirmwareFlashLogEntry
 import org.opentrafficmap.citstogo.livemap.MapHistoryDays
 import org.opentrafficmap.citstogo.livemap.MapStationTimeout
 import org.opentrafficmap.citstogo.srem.SremProfile
 import org.opentrafficmap.citstogo.station.StationTableState
 
+internal sealed interface UsbAction {
+    data class Capture(val autoRecord: Boolean?) : UsbAction
+    data object Enroll : UsbAction
+    data object Flash : UsbAction
+}
+
 /** Screen settings and ephemeral presentation state, separate from runtime session state. */
 data class MainPresentationState(
     val devices: List<UsbDevice> = emptyList(),
-    val bluetoothEnrollmentRunning: Boolean = false,
-    val bluetoothEnrollmentMessage: String = "",
-    val bluetoothEnrollmentError: Boolean = false,
     val selectedDeviceName: String? = null,
     val connectionMode: ConnectionMode = ConnectionMode.USB,
     val stationTableState: StationTableState = StationTableState.DEFAULT,
@@ -66,8 +66,6 @@ data class MainPresentationState(
     val autoRecordOnPluginEnabled: Boolean = false,
     val autoRecordFolderUri: String? = null,
     val txApprovalPromptState: TxApprovalPromptState = TxApprovalPromptState.Hidden,
-    val flashingState: FirmwareFlashingState = FirmwareFlashingState.initial(BuildConfig.VERSION_NAME),
-    val flashingLog: List<FirmwareFlashLogEntry> = emptyList(),
 )
 
 data class MainUiState(val presentation: MainPresentationState, val session: SessionSnapshot)
@@ -79,18 +77,32 @@ class MainViewModel(private val repository: SessionRepository) : ViewModel() {
     val session = repository.state
     val uiState = combine(presentation, session, ::MainUiState)
         .stateIn(viewModelScope, SharingStarted.Eagerly, MainUiState(presentation.value, session.value))
+    private data class UsbRequest(val id: Long, val device: String, val action: UsbAction)
+    private var pendingUsb: UsbRequest? = null
+    private var nextRequest = android.os.SystemClock.elapsedRealtime()
+    internal fun awaitUsbPermission(device: String, action: UsbAction): Long? {
+        if (pendingUsb != null) return null
+        val request = UsbRequest(++nextRequest, device, action)
+        pendingUsb = request
+        return request.id
+    }
+    internal fun consumeUsbResult(id: Long, device: String?): UsbAction? {
+        val request = pendingUsb ?: return null
+        if (request.id != id || device != null && request.device != device) return null
+        pendingUsb = null
+        return request.action
+    }
+
+    internal fun usbDetached(device: String): UsbAction? {
+        val request = pendingUsb ?: return null
+        if (request.device != device) return null
+        pendingUsb = null
+        return request.action
+    }
+
     internal var initialized = false
     // Platform continuations survive configuration changes; no Activity reference is stored here.
-    internal var startAfterPermission: UsbDevice? = null
-    internal var enrollmentAfterPermission = false
-    internal var enrollmentAfterBluetoothPermission = false
-    internal var autoStartRecordAfterPermission: Boolean? = null
     internal var enableCamAfterPermission = false
-    internal var firmwareRelease: FirmwareRelease? = null
-    internal var customFirmwareUri: Uri? = null
-    internal var releaseLookupRunning = false
-    internal var flashAfterPermission = false
-    internal var flashAfterStop = false
 
     init {
         viewModelScope.launch {
@@ -111,7 +123,7 @@ class MainViewModel(private val repository: SessionRepository) : ViewModel() {
     fun replay(uri: String) = dispatch(SessionCommand.Replay(uri, presentation.value.nodeId))
     fun setMqttEnabled(enabled: Boolean) {
         update { it.copy(mqttEnabled = enabled) }
-        if (session.value.status.running) dispatch(SessionCommand.SetMqttEnabled(enabled))
+        if (session.value.runtime.source is org.opentrafficmap.citstogo.data.SourceState.Live) dispatch(SessionCommand.SetMqttEnabled(enabled))
     }
     fun parseMaxQueueLength(value: String): Int = value.trim().toIntOrNull()?.coerceAtLeast(1)
         ?: CitsBridgeService.DEFAULT_MQTT_MAX_QUEUE_LENGTH

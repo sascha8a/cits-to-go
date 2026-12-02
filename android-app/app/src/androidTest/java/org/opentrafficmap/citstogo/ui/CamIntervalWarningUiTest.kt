@@ -14,7 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.opentrafficmap.citstogo.CAM_INTERVAL_STRESS_WARNING_TAG
 import org.opentrafficmap.citstogo.CamBroadcastPage
-import org.opentrafficmap.citstogo.bridge.BridgeStatus
+import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.srem.SremProfile
 
 /**
@@ -78,7 +78,7 @@ class CamIntervalWarningUiTest {
         MaterialTheme {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 CamBroadcastPage(
-                    status = BridgeStatus(running = true),
+                    status = SessionRuntime(source = SourceState.Live(CaptureIntent(org.opentrafficmap.citstogo.bridge.ConnectionMode.USB, false), LinkState.Connected(1, "Test receiver"))),
                     logLine = "",
                     intervalMs = interval,
                     onIntervalChange = {},

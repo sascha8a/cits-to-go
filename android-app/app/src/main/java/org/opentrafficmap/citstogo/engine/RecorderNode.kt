@@ -9,7 +9,11 @@ import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
 import org.opentrafficmap.citstogo.bridge.PcapWriter
 
-internal data class RecorderState(val active: Boolean, val written: Long, val dropped: Long, val error: String?, val phase: String = if (active) "Recording" else "Stopped")
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import org.opentrafficmap.citstogo.data.RecorderState
+import org.opentrafficmap.citstogo.data.WriterPhase
 
 /** Owns exactly one document. On stop, accepted frames drain before the writer is finalized. */
 internal class RecorderNode(
@@ -24,8 +28,8 @@ internal class RecorderNode(
     private val queue = Channel<EngineFrame>(capacity)
     private val written = AtomicLong()
     private val dropped = AtomicLong()
-    @Volatile private var active = true
-    @Volatile private var phase = "Opening"
+    private val lifecycle = MutableStateFlow(WriterPhase.Opening)
+    val phase = lifecycle.asStateFlow()
     @Volatile private var error: String? = null
     @OptIn(ExperimentalCoroutinesApi::class)
     private val worker = scope.launch {
@@ -33,7 +37,7 @@ internal class RecorderNode(
             previousFinalization?.join()
             open().use { stream ->
                 PcapWriter(stream).use { writer ->
-                    phase = "Recording"
+                    lifecycle.compareAndSet(WriterPhase.Opening, WriterPhase.Recording)
                     // A periodic flush also makes a quiet/armed recorder's header visible.
                     while (true) {
                         // Select commits once: a flush deadline cannot cancel an already received frame.
@@ -56,18 +60,19 @@ internal class RecorderNode(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            phase = "Failed"
             error = "PCAP recording failed: ${e.message ?: e.javaClass.simpleName}"
+            lifecycle.value = WriterPhase.Failed
             queue.close()
             while (queue.tryReceive().isSuccess) dropped.incrementAndGet()
             onFailure(this@RecorderNode, error!!)
-        } finally { active = false; if (error == null) phase = "Stopped" }
+        } finally { if (error == null) lifecycle.value = WriterPhase.Stopped }
     }
     init { worker.invokeOnCompletion { scope.cancel() } }
 
     override fun offer(frame: EngineFrame) { if (!queue.trySend(frame).isSuccess) dropped.incrementAndGet() }
-    fun state() = RecorderState(active, written.get(), dropped.get(), error, phase)
+    fun state() = RecorderState(phase.value, written.get(), dropped.get(), error)
     fun finish(): Job {
+        lifecycle.update { if (it == WriterPhase.Recording || it == WriterPhase.Opening) WriterPhase.Finalizing else it }
         queue.close()
         return worker
     }

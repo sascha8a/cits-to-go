@@ -1,10 +1,8 @@
 package org.opentrafficmap.citstogo
 
-import org.opentrafficmap.citstogo.bridge.BridgeStatus
+import org.opentrafficmap.citstogo.util.sourceLabel
+import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.bridge.ConnectionMode
-import org.opentrafficmap.citstogo.protocol.FirmwareStatistics
-import org.opentrafficmap.citstogo.bridge.BleDebugParameters
-import org.opentrafficmap.citstogo.intersection.IntersectionDiagnostics
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.HorizontalDivider
@@ -30,24 +27,24 @@ import java.util.Locale
 
 @Composable
 fun DebugPage(
-    status: BridgeStatus,
+    status: SessionRuntime,
     connectionMode: ConnectionMode,
 ) {
-    val stats = status.firmwareStatistics
-    val androidBle = status.bleDebugParameters
-    val intersections = status.intersectionDiagnostics
+    val stats = status.capture.firmwareStatistics
+    val androidBle = status.capture.bleDebugParameters
+    val intersections = status.capture.intersectionDiagnostics
 
     DebugSection("Android stream") {
         DebugRow("Connection", connectionMode.label)
-        DebugRow("State", status.usbState)
-        DebugRow("Received captures", status.packets.toString())
-        DebugRow("Stream gaps", status.transportDropped.toString())
-        DebugRow("Observation queue drops", status.observationDropped.toString())
-        DebugRow("PCAP queue drops", status.pcapDropped.toString())
-        DebugRow("MQTT queue/spool drops", status.mqttDropped.toString())
-        if (status.pcapError.isNotBlank()) DebugRow("PCAP error", status.pcapError)
-        if (status.mqttError.isNotBlank()) DebugRow("MQTT error", status.mqttError)
-        DebugRow("Protocol errors", status.protocolErrors.toString())
+        DebugRow("State", androidx.compose.ui.platform.LocalContext.current.sourceLabel(status.source))
+        DebugRow("Received captures", status.capture.packets.toString())
+        DebugRow("Stream gaps", status.capture.transportDropped.toString())
+        DebugRow("Observation queue drops", status.capture.observationDropped.toString())
+        DebugRow("PCAP queue drops", status.recording.writer.dropped.toString())
+        DebugRow("MQTT queue/spool drops", status.publisher.dropped.toString())
+        if (status.recording.writer.error.orEmpty().isNotBlank()) DebugRow("PCAP error", status.recording.writer.error.orEmpty())
+        if (status.publisher.error.orEmpty().isNotBlank()) DebugRow("MQTT error", status.publisher.error.orEmpty())
+        DebugRow("Protocol errors", status.capture.protocolErrors.toString())
         Text(
             "Stream gaps are inferred from CTG capture sequence numbers. A zero value means no loss was observed after the firmware assigned a capture sequence.",
             style = MaterialTheme.typography.bodySmall,
@@ -58,7 +55,7 @@ fun DebugPage(
     DebugSection("Firmware rates (1 Hz)") {
         if (stats == null) {
             Text(
-                if (status.running) "Waiting for firmware statistics…" else "Connect to the firmware to receive statistics.",
+                if (status.source.active) "Waiting for firmware statistics…" else "Connect to the firmware to receive statistics.",
                 color = MaterialTheme.colorScheme.secondary,
             )
         } else {

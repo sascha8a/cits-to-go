@@ -23,11 +23,9 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -40,45 +38,35 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import org.opentrafficmap.citstogo.data.SessionCommand
 import org.opentrafficmap.citstogo.data.SessionSnapshot
+import org.opentrafficmap.citstogo.ui.EnrollmentViewModel
+import org.opentrafficmap.citstogo.ui.EnrollmentState
+import org.opentrafficmap.citstogo.ui.UsbAction
 import org.opentrafficmap.citstogo.ui.MainViewModel
 import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import java.security.SecureRandom
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.roundToLong
 import kotlin.math.sqrt
-import kotlinx.coroutines.delay
 import org.opentrafficmap.citstogo.bridge.AutoRecording
-import org.opentrafficmap.citstogo.bridge.BluetoothEnrollment
-import org.opentrafficmap.citstogo.bridge.BridgeStatus
+import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.bridge.CitsBridgeService
 import org.opentrafficmap.citstogo.bridge.ConnectionMode
 import org.opentrafficmap.citstogo.cam.CamInterval
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
-import org.opentrafficmap.citstogo.flashing.CodebergReleaseClient
-import org.opentrafficmap.citstogo.flashing.Esp32RomFlasher
-import org.opentrafficmap.citstogo.flashing.EspFlashTransport
-import org.opentrafficmap.citstogo.flashing.FirmwareFileReader
-import org.opentrafficmap.citstogo.flashing.FirmwareFlashLog
-import org.opentrafficmap.citstogo.flashing.FirmwareFlashLogEntry
-import org.opentrafficmap.citstogo.flashing.FirmwareRelease
-import org.opentrafficmap.citstogo.flashing.formatFirmwareSize
 import org.opentrafficmap.citstogo.intersection.IntersectionSnapshot
 import org.opentrafficmap.citstogo.livemap.MapHistoryDays
 import org.opentrafficmap.citstogo.livemap.MapStationTimeout
 import org.opentrafficmap.citstogo.bridge.ConnectionDiagnostics
 import org.opentrafficmap.citstogo.srem.SremProfile
-import org.opentrafficmap.citstogo.srem.estimateSremRequestTimeMs
 import org.opentrafficmap.citstogo.station.StationTableState
-import org.opentrafficmap.citstogo.bridge.UsbCdcSerial
 import org.opentrafficmap.citstogo.update.CodebergAppUpdateChecker
 import org.opentrafficmap.citstogo.util.parcelableExtra
 
 class MainActivity : ComponentActivity(), SensorEventListener {
+    private val enrollment: EnrollmentViewModel by viewModels()
+    private val firmware: org.opentrafficmap.citstogo.ui.FirmwareViewModel by viewModels()
     private val model: MainViewModel by viewModels {
         MainViewModel.factory((application as CitsApplication).sessions)
     }
@@ -86,25 +74,6 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private lateinit var locationManager: LocationManager
     private lateinit var sensorManager: SensorManager
     private var accelerometer: Sensor? = null
-    private var startAfterPermission: UsbDevice?
-        get() = model.startAfterPermission
-        set(value) { model.startAfterPermission = value }
-    private var enrollmentAfterPermission: Boolean
-        get() = model.enrollmentAfterPermission
-        set(value) { model.enrollmentAfterPermission = value }
-    private var enrollmentAfterBluetoothPermission: Boolean
-        get() = model.enrollmentAfterBluetoothPermission
-        set(value) { model.enrollmentAfterBluetoothPermission = value }
-    private var bluetoothEnrollmentRunning: Boolean
-        get() = model.presentation.value.bluetoothEnrollmentRunning
-        set(value) { model.update { it.copy(bluetoothEnrollmentRunning = value) } }
-    private var bluetoothEnrollmentMessage: String
-        get() = model.presentation.value.bluetoothEnrollmentMessage
-        set(value) { model.update { it.copy(bluetoothEnrollmentMessage = value) } }
-    private var bluetoothEnrollmentError: Boolean
-        get() = model.presentation.value.bluetoothEnrollmentError
-        set(value) { model.update { it.copy(bluetoothEnrollmentError = value) } }
-
     private var devices: List<UsbDevice>
         get() = model.presentation.value.devices
         set(value) { model.update { it.copy(devices = value) } }
@@ -114,7 +83,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var connectionMode: ConnectionMode
         get() = model.presentation.value.connectionMode
         set(value) { model.update { it.copy(connectionMode = value) } }
-    private val status: BridgeStatus get() = model.session.value.status
+    private val status: SessionRuntime get() = model.session.value.runtime
     private var stationTableState: StationTableState
         get() = model.presentation.value.stationTableState
         set(value) { model.update { it.copy(stationTableState = value) } }
@@ -197,14 +166,6 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var autoRecordFolderUri: String?
         get() = model.presentation.value.autoRecordFolderUri
         set(value) { model.update { it.copy(autoRecordFolderUri = value) } }
-    /**
-     * Recording choice of a plug-in start waiting for the USB permission answer; null when no automatic
-     * start is waiting. The prompt ends in [usbPermissionReceiver], which has no other way to learn
-     * whether the start it carries was asked for by a plug-in.
-     */
-    private var autoStartRecordAfterPermission: Boolean?
-        get() = model.autoStartRecordAfterPermission
-        set(value) { model.autoStartRecordAfterPermission = value }
     private var txApprovalPromptState: TxApprovalPromptState
         get() = model.presentation.value.txApprovalPromptState
         set(value) { model.update { it.copy(txApprovalPromptState = value) } }
@@ -214,38 +175,6 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var wantsIntersectionLocation = false
     private var intersectionLocationActive = false
     private var lastShakeElapsedMs = 0L
-    private var firmwareRelease: FirmwareRelease?
-        get() = model.firmwareRelease
-        set(value) { model.firmwareRelease = value }
-    private var customFirmwareUri: Uri?
-        get() = model.customFirmwareUri
-        set(value) { model.customFirmwareUri = value }
-    private var releaseLookupRunning: Boolean
-        get() = model.releaseLookupRunning
-        set(value) { model.releaseLookupRunning = value }
-    private var flashAfterPermission: Boolean
-        get() = model.flashAfterPermission
-        set(value) { model.flashAfterPermission = value }
-    private var flashAfterStop: Boolean
-        get() = model.flashAfterStop
-        set(value) { model.flashAfterStop = value }
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val flashStopTimeout = Runnable {
-        if (!flashAfterStop) return@Runnable
-        flashAfterStop = false
-        logFlash(ActivityLevel.ERROR, "Timed out waiting for the receiver to stop.")
-        flashingState = flashingState.copy(
-            phase = FirmwareFlashingPhase.Error,
-            message = "Could not stop the receiver. Stop it on the Home page and retry.",
-        )
-    }
-    private var flashingState: FirmwareFlashingState
-        get() = model.presentation.value.flashingState
-        set(value) { model.update { it.copy(flashingState = value) } }
-    private var flashingLog: List<FirmwareFlashLogEntry>
-        get() = model.presentation.value.flashingLog
-        set(value) { model.update { it.copy(flashingLog = value) } }
-
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
@@ -272,15 +201,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     ) { grants ->
         java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.Permissions").info("Bluetooth permission result: $grants")
         if (grants.isNotEmpty() && grants.values.all { it }) {
-            if (enrollmentAfterBluetoothPermission) requestEnrollmentUsb() else startBridge()
-        } else if (enrollmentAfterBluetoothPermission) {
-            bluetoothEnrollmentRunning = false
-            bluetoothEnrollmentError = true
-            bluetoothEnrollmentMessage = "Bluetooth permission was denied. Allow it in Android settings and retry."
+            if (enrollment.state.value == EnrollmentState.BluetoothPermission) requestEnrollmentUsb() else startBridge()
+        } else if (enrollment.state.value == EnrollmentState.BluetoothPermission) {
+            enrollment.fail("Bluetooth permission was denied. Allow it in Android settings and retry.")
         } else {
             logLine = "Bluetooth permission denied"
         }
-        enrollmentAfterBluetoothPermission = false
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -297,7 +223,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private val openFirmwareLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
-    ) { result -> handleDocumentResult(result, ::selectCustomFirmware) }
+    ) { result -> handleDocumentResult(result, firmware::selectCustomFirmware) }
 
     private val autoRecordFolderLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -310,55 +236,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val usbPermissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != CitsBridgeService.ACTION_USB_PERMISSION) return
-            val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-            java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.Permissions").info("USB permission result: granted=$granted")
             val device = intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-            java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.Permissions").info(
-                "USB permission callback: device=${device?.deviceName} pending=${startAfterPermission?.deviceName} " +
-                    "enrollment=$enrollmentAfterPermission flashing=$flashAfterPermission " +
-                    "currentGrant=${device?.let { usbManager.hasPermission(it) }}",
-            )
+            val pending = model.consumeUsbResult(intent.getLongExtra(EXTRA_USB_REQUEST, -1), device?.deviceName) ?: return
             refreshDevices()
-            if (granted) {
-                selectedDeviceName = device?.deviceName ?: selectedDeviceName
-                if (flashAfterPermission && device != null) {
-                    if (status.running || status.replaying) {
-                        logFlash(ActivityLevel.INFO, "Receiver became active. Stopping it before flashing…")
-                        beginStopForFlash()
-                    } else {
-                        logFlash(ActivityLevel.INFO, "USB permission granted. Continuing flash.")
-                        startFirmwareFlash(device)
-                    }
-                } else if (enrollmentAfterPermission) {
-                    if (device != null) {
-                        startBluetoothEnrollment(device)
-                    } else {
-                        bluetoothEnrollmentRunning = false
-                        bluetoothEnrollmentError = true
-                        bluetoothEnrollmentMessage = "USB device disappeared. Reconnect it and retry enrollment."
-                    }
-                } else {
-                    startBridge(autoStartRecord = autoStartRecordAfterPermission)
+            if (device != null && intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && usbManager.hasPermission(device)) {
+                selectedDeviceName = device.deviceName
+                when (pending) {
+                    UsbAction.Flash -> firmware.permissionGranted(device)?.let(::requestFlashPermission)
+                    UsbAction.Enroll -> enrollment.enroll(device)
+                    is UsbAction.Capture -> startBridge(pending.autoRecord)
                 }
-            } else {
-                if (flashAfterPermission) {
-                    logFlash(ActivityLevel.ERROR, "USB permission denied. Flashing cancelled.")
-                    flashingState = flashingState.copy(
-                        phase = FirmwareFlashingPhase.Error,
-                        message = "USB permission denied",
-                    )
-                } else if (enrollmentAfterPermission) {
-                    bluetoothEnrollmentRunning = false
-                    bluetoothEnrollmentError = true
-                    bluetoothEnrollmentMessage = "USB permission was denied. Reconnect the device and retry enrollment."
-                } else {
-                    logLine = "USB permission denied"
-                }
-            }
-            flashAfterPermission = false
-            enrollmentAfterPermission = false
-            startAfterPermission = null
-            autoStartRecordAfterPermission = null
+            } else cancelUsbAction(pending, "USB permission denied")
         }
     }
 
@@ -367,21 +255,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             if (intent.action != UsbManager.ACTION_USB_DEVICE_ATTACHED &&
                 intent.action != UsbManager.ACTION_USB_DEVICE_DETACHED
             ) return
+            if (intent.action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
+                val device = intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                device?.deviceName?.let(model::usbDetached)?.let { cancelUsbAction(it, "USB receiver disconnected") }
+            }
             refreshDevices()
-            updateFlashingDeviceState()
+            firmware.deviceChanged(connectedEspressifDevice())
         }
     }
 
     private fun onSessionChanged(snapshot: SessionSnapshot) {
-        if (flashAfterStop && !snapshot.status.running && !snapshot.status.replaying) {
-            flashAfterStop = false
-            mainHandler.removeCallbacks(flashStopTimeout)
-            logFlash(ActivityLevel.INFO, "Receiver stopped. Continuing flash.")
-            connectedEspressifDevice()?.let(::ensureFlashUsbPermission) ?: run {
-                logFlash(ActivityLevel.ERROR, "Cannot flash: no ESP32-C5 is connected.")
-                updateFlashingDeviceState()
-            }
-        }
+        if (!snapshot.runtime.source.active) firmware.receiverStopped(connectedEspressifDevice())?.let(::requestFlashPermission)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -463,7 +347,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         refreshDevices()
         selectedDeviceName = selectedDeviceName ?: devices.firstOrNull()?.deviceName
         if (savedInstanceState == null) autoStartOnPlugIn(intent)
-        if (flashAfterStop) mainHandler.postDelayed(flashStopTimeout, FLASH_STOP_TIMEOUT_MS)
+        firmware.deviceChanged(connectedEspressifDevice())
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 model.session.collect(::onSessionChanged)
@@ -471,6 +355,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
         setContent {
             val state by model.uiState.collectAsStateWithLifecycle()
+            val enrollmentState by enrollment.state.collectAsStateWithLifecycle()
             val presentation = state.presentation
             val session = state.session
             CitsTheme(themeMode = presentation.themeMode) {
@@ -495,7 +380,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onMaxQueueLengthChange = { maxQueueLength = it },
                     maxQueueAgeSeconds = presentation.maxQueueAgeSeconds,
                     onMaxQueueAgeSecondsChange = { maxQueueAgeSeconds = it },
-                    status = session.status,
+                    status = session.runtime,
                     discoveredStations = session.stations.stations,
                     stationTableState = presentation.stationTableState,
                     onStationTableStateChange = ::updateStationTableState,
@@ -518,9 +403,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     intersectionSortMode = presentation.intersectionSortMode,
                     onIntersectionSortModeChange = ::updateIntersectionSortMode,
                     currentPosition = presentation.currentPosition,
-                    bluetoothEnrollmentRunning = presentation.bluetoothEnrollmentRunning,
-                    bluetoothEnrollmentMessage = presentation.bluetoothEnrollmentMessage,
-                    bluetoothEnrollmentError = presentation.bluetoothEnrollmentError,
+                    bluetoothEnrollmentRunning = enrollmentState.busy,
+                    bluetoothEnrollmentMessage = enrollmentState.message,
+                    bluetoothEnrollmentError = enrollmentState is EnrollmentState.Failed,
                     onRefresh = ::refreshDevices,
                     onEnrollBluetooth = ::requestBluetoothEnrollment,
                     onStart = ::requestConnectionThenStart,
@@ -551,7 +436,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         // goes back to the standard floor and a running CAM takes it over at once.
                         if (!enabled && CamInterval.outsideStandard(camIntervalMs)) {
                             camIntervalMs = CamInterval.STANDARD_MIN_MS.toString()
-                            if (status.camEnabled) configureCam(true)
+                            if (status.tx.camEnabled) configureCam(true)
                         }
                     },
                     themeMode = presentation.themeMode,
@@ -599,13 +484,13 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onRevokeTxApproval = ::revokeTxApproval,
                     onSendSrem = ::sendSrem,
                     onIntersectionLocationActiveChange = ::setIntersectionLocationActive,
-                    flashingState = presentation.flashingState,
-                    flashingLog = presentation.flashingLog,
+                    flashingState = firmware.state.collectAsStateWithLifecycle().value,
+                    flashingLog = firmware.log.collectAsStateWithLifecycle().value,
                     onFlashingPageActive = ::setFlashingPageActive,
-                    onRetryFirmwareRelease = { loadReleaseList(force = true) },
-                    onSelectFirmwareRelease = ::selectFirmwareRelease,
+                    onRetryFirmwareRelease = { firmware.loadReleaseList(force = true) },
+                    onSelectFirmwareRelease = firmware::selectFirmwareRelease,
                     onChooseCustomFirmware = ::chooseCustomFirmware,
-                    onUseReleaseFirmware = ::useReleaseFirmware,
+                    onUseReleaseFirmware = firmware::useReleaseFirmware,
                     onFlashFirmware = ::requestFirmwareFlash,
                     onSaveSettings = { updatedMqttUri, updatedNodeId, updatedMaxQueueLength, updatedMaxQueueAgeSeconds, updatedSremProfile, updatedMapStationTimeoutSeconds, updatedMapHistoryDays ->
                         mqttUri = updatedMqttUri
@@ -634,7 +519,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         // The bridge asks once for the USB grant a sleeping phone can cost it, and it cannot show that
         // prompt from the background. Coming back to the foreground is the first moment it can, and the
         // status the bridge answers with replaces whatever this screen remembered from the sleep.
-        if (status.running) model.dispatch(SessionCommand.Reconnect)
+        if (status.source is SourceState.Live) model.dispatch(SessionCommand.Reconnect)
         batteryOptimizationIgnored = isIgnoringBatteryOptimizations()
         if (!txApproved) startTxShakeDetection()
         if (wantsIntersectionLocation) {
@@ -650,7 +535,6 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     override fun onDestroy() {
         stopIntersectionLocationUpdates()
-        mainHandler.removeCallbacks(flashStopTimeout)
         runCatching { unregisterReceiver(usbPermissionReceiver) }
         runCatching { unregisterReceiver(usbDeviceReceiver) }
         super.onDestroy()
@@ -690,15 +574,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun requestBluetoothEnrollment() {
-        if (status.running) {
-            bluetoothEnrollmentRunning = false
-            bluetoothEnrollmentError = true
-            bluetoothEnrollmentMessage = "Stop the active connection before enrollment."
+        if (firmware.usbReserved || enrollment.state.value.busy) return
+        if (status.source.active) {
+            enrollment.fail("Stop the active connection before enrollment.")
             return
         }
-        bluetoothEnrollmentRunning = true
-        bluetoothEnrollmentError = false
-        bluetoothEnrollmentMessage = "Preparing Bluetooth enrollment…"
         val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         } else {
@@ -706,8 +586,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
         val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) {
-            enrollmentAfterBluetoothPermission = true
-            bluetoothEnrollmentMessage = "Bluetooth permission is required to enroll this phone."
+            enrollment.awaitBluetooth()
             bluetoothPermissionLauncher.launch(missing.toTypedArray())
             return
         }
@@ -717,79 +596,52 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private fun requestEnrollmentUsb() {
         val device = devices.firstOrNull { it.deviceName == selectedDeviceName } ?: devices.firstOrNull()
         if (device == null) {
-            bluetoothEnrollmentRunning = false
-            bluetoothEnrollmentError = true
-            bluetoothEnrollmentMessage = "Connect CITS-to-go by USB, then try again."
+            enrollment.fail("Connect CITS-to-go by USB, then try again.")
             return
         }
         if (device.vendorId != ESPRESSIF_USB_VENDOR_ID ||
             device.productId != ESPRESSIF_USB_JTAG_SERIAL_PRODUCT_ID
         ) {
-            bluetoothEnrollmentRunning = false
-            bluetoothEnrollmentError = true
-            bluetoothEnrollmentMessage = "Select the connected CITS-to-go USB device, then try again."
+            enrollment.fail("Select the connected CITS-to-go USB device, then try again.")
             return
         }
         selectedDeviceName = device.deviceName
         if (usbManager.hasPermission(device)) {
-            startBluetoothEnrollment(device)
+            enrollment.enroll(device)
             return
         }
-        enrollmentAfterPermission = true
-        startAfterPermission = device
+        if (requestUsbPermission(device, UsbAction.Enroll)) enrollment.awaitUsb()
+    }
+
+    private fun requestUsbPermission(device: UsbDevice, action: UsbAction): Boolean {
+        val request = model.awaitUsbPermission(device.deviceName, action) ?: run {
+            cancelUsbAction(action, "Another USB request is pending")
+            return false
+        }
         val intent = Intent(CitsBridgeService.ACTION_USB_PERMISSION).setPackage(packageName)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            .putExtra(EXTRA_USB_REQUEST, request)
+        val flags = PendingIntent.FLAG_ONE_SHOT or
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        val pendingIntent = PendingIntent.getBroadcast(this, 22, intent, flags)
-        java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.Permissions").info(
-            "USB enrollment permission request: ${ConnectionDiagnostics.usb(device, usbManager)} requestCode=22 flags=$flags",
-        )
-        usbManager.requestPermission(device, pendingIntent)
-        bluetoothEnrollmentMessage = "USB permission is required to enroll this phone."
+        return try {
+            usbManager.requestPermission(device, PendingIntent.getBroadcast(this, request.toInt(), intent, flags))
+            true
+        } catch (e: RuntimeException) {
+            model.consumeUsbResult(request, device.deviceName)
+            cancelUsbAction(action, e.message ?: "Could not request USB permission")
+            false
+        }
     }
 
-    private fun startBluetoothEnrollment(device: UsbDevice) {
-        bluetoothEnrollmentRunning = true
-        bluetoothEnrollmentError = false
-        bluetoothEnrollmentMessage = "Enrolling this phone… Keep USB connected."
-        Thread {
-            val result = runCatching { BluetoothEnrollment(this).enroll(device) }
-            runOnUiThread {
-                bluetoothEnrollmentRunning = false
-                result.fold(
-                    onSuccess = {
-                        bluetoothEnrollmentError = false
-                        bluetoothEnrollmentMessage = "Bluetooth enrollment complete. This phone can now connect securely."
-                        logLine = "Bluetooth enrollment complete"
-                    },
-                    onFailure = { error ->
-                        java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.BluetoothEnrollment").log(java.util.logging.Level.SEVERE, "Enrollment failed", error)
-                        bluetoothEnrollmentError = true
-                        bluetoothEnrollmentMessage = enrollmentErrorMessage(error)
-                        logLine = bluetoothEnrollmentMessage
-                    },
-                )
-            }
-        }.start()
-    }
-
-    private fun enrollmentErrorMessage(error: Throwable): String {
-        val detail = error.message?.trim().orEmpty()
-        return when {
-            detail.contains("turned off", ignoreCase = true) -> "Turn on Bluetooth, then try again."
-            detail.contains("not supported", ignoreCase = true) -> "Bluetooth is not supported on this phone."
-            detail.contains("scanner unavailable", ignoreCase = true) -> "Bluetooth scanning is unavailable. Turn Bluetooth off and on, then retry."
-            detail.contains("timed out", ignoreCase = true) -> "Enrollment timed out. Keep USB connected and the device nearby, then retry."
-            detail.contains("rejected", ignoreCase = true) || detail.contains("pairing", ignoreCase = true) -> "Bluetooth pairing failed or was cancelled. Retry enrollment."
-            detail.contains("Firmware refused", ignoreCase = true) -> "The device refused enrollment. Reconnect USB and try again."
-            detail.contains("acknowledge", ignoreCase = true) -> "The device did not acknowledge enrollment. Check the USB connection and firmware."
-            detail.contains("USB", ignoreCase = true) -> "USB enrollment failed. Reconnect the device and try again."
-            detail.isNotBlank() -> "Enrollment failed: $detail"
-            else -> "Bluetooth enrollment failed. Try again."
+    private fun cancelUsbAction(action: UsbAction, reason: String) {
+        when (action) {
+            UsbAction.Flash -> firmware.permissionFailed(reason)
+            UsbAction.Enroll -> enrollment.fail(reason)
+            is UsbAction.Capture -> logLine = reason
         }
     }
 
     private fun requestConnectionThenStart() {
+        if (firmware.usbReserved || enrollment.state.value.busy) return
         if (connectionMode == ConnectionMode.BLUETOOTH) {
             requestBluetoothThenStart()
         } else {
@@ -831,17 +683,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             startBridge(autoStartRecord)
             return
         }
-        autoStartRecordAfterPermission = autoStartRecord
-        startAfterPermission = device
-        val intent = Intent(CitsBridgeService.ACTION_USB_PERMISSION).setPackage(packageName)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        val pendingIntent = PendingIntent.getBroadcast(this, 20, intent, flags)
-        java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.Permissions").info(
-            "USB capture permission request: ${ConnectionDiagnostics.usb(device, usbManager)} requestCode=20 flags=$flags",
-        )
-        usbManager.requestPermission(device, pendingIntent)
-        logLine = "Requesting USB permission"
+        if (requestUsbPermission(device, UsbAction.Capture(autoStartRecord))) logLine = "Requesting USB permission"
     }
 
     /**
@@ -860,10 +702,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             autoConnectEnabled = autoConnectOnPluginEnabled,
             autoRecordEnabled = autoRecordOnPluginEnabled,
             folderChosen = AutoRecording.isTreeUri(autoRecordFolderUri),
-            connectionActive = status.running,
-            replayActive = status.replaying,
+            connectionActive = status.source.active,
+            replayActive = status.source.replaying,
             usbTransport = connectionMode == ConnectionMode.USB,
-            flashing = flashingState.busy,
+            flashing = firmware.usbReserved || enrollment.state.value.busy,
         )
         plan.notice?.let { logLine = it }
         if (!plan.startConnection) return
@@ -911,271 +753,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private fun setFlashingPageActive(active: Boolean) {
         if (!active) return
         refreshDevices()
-        updateFlashingDeviceState()
-        if (flashingState.availableReleases.isEmpty() && !releaseLookupRunning) loadReleaseList()
-    }
-
-    private fun selectFirmwareRelease(release: FirmwareRelease) {
-        if (flashingState.busy || flashingState.customFirmware) return
-        firmwareRelease = release
-        flashingState = flashingState.copy(
-            releaseTag = release.tag,
-            firmwareName = release.firmwareName,
-            customFirmware = false,
-            phase = FirmwareFlashingPhase.WaitingForDevice,
-            message = "Firmware release selected. Connect an ESP32-C5 over USB.",
-            progress = 0f,
-        )
-        logFlash(
-            ActivityLevel.INFO,
-            "Selected release ${release.tag}: ${release.firmwareName} " +
-                "(${formatFirmwareSize(release.firmwareSize)}).",
-        )
-        updateFlashingDeviceState()
-    }
-
-    private fun loadReleaseList(force: Boolean = false) {
-        if (releaseLookupRunning || (!force && flashingState.availableReleases.isNotEmpty())) return
-        releaseLookupRunning = true
-        if (!force) firmwareRelease = null
-        flashingState = flashingState.copy(
-            phase = FirmwareFlashingPhase.LoadingRelease,
-            message = "Loading the list of firmware releases…",
-            progress = 0f,
-        )
-        logFlash(ActivityLevel.INFO, "Loading the list of Codeberg firmware releases…")
-        Thread {
-            runCatching {
-                CodebergReleaseClient().listReleases { status ->
-                    runOnUiThread { logFlash(ActivityLevel.INFO, status) }
-                }
-            }
-                .onSuccess { releases ->
-                    runOnUiThread {
-                        releaseLookupRunning = false
-                        if (firmwareRelease != null && releases.none { it.tag == firmwareRelease?.tag }) {
-                            firmwareRelease = null
-                        }
-                        flashingState = flashingState.copy(availableReleases = releases)
-                        logFlash(ActivityLevel.INFO, "Found ${releases.size} firmware release(s).")
-                        if (customFirmwareUri != null) return@runOnUiThread
-                        if (firmwareRelease == null) applyDefaultReleaseSelection(releases)
-                    }
-                }
-                .onFailure { error ->
-                    runOnUiThread {
-                        releaseLookupRunning = false
-                        logFlash(
-                            ActivityLevel.ERROR,
-                            "Release list failed: ${error.message ?: "unknown error"}",
-                        )
-                        if (customFirmwareUri != null) return@runOnUiThread
-                        flashingState = flashingState.copy(
-                            phase = FirmwareFlashingPhase.Error,
-                            message = error.message ?: "Unable to load the Codeberg release list",
-                        )
-                    }
-                }
-        }.start()
-    }
-
-    private fun applyDefaultReleaseSelection(releases: List<FirmwareRelease>) {
-        val matching = releases.firstOrNull { it.tag.removePrefix("v") == BuildConfig.VERSION_NAME }
-        val chosen = matching ?: releases.firstOrNull()
-        if (chosen == null) {
-            flashingState = flashingState.copy(
-                phase = FirmwareFlashingPhase.Error,
-                message = "No downloadable firmware release was found.",
-            )
-            return
-        }
-        if (matching == null) {
-            logFlash(
-                ActivityLevel.WARN,
-                "No release matches app version ${BuildConfig.VERSION_NAME}; defaulting to ${chosen.tag}.",
-            )
-        }
-        selectFirmwareRelease(chosen)
-    }
-
-    private fun updateFlashingDeviceState() {
-        if (flashingState.busy || (firmwareRelease == null && customFirmwareUri == null)) return
-        val device = connectedEspressifDevice()
-        val previousDeviceName = flashingState.deviceName
-        val sourceMessage = if (customFirmwareUri != null) {
-            "Custom firmware selected. Connect an ESP32-C5 over USB."
-        } else {
-            "Firmware release selected. Connect an ESP32-C5 over USB."
-        }
-        val deviceName = device?.let { it.productName ?: it.deviceName }
-        flashingState = if (device == null) {
-            flashingState.copy(
-                deviceName = null,
-                phase = FirmwareFlashingPhase.WaitingForDevice,
-                message = sourceMessage,
-                progress = 0f,
-            )
-        } else {
-            flashingState.copy(
-                deviceName = deviceName,
-                phase = FirmwareFlashingPhase.Ready,
-                message = "ESP32-C5 USB interface detected. Pull the slider fully to flash.",
-                progress = 0f,
-            )
-        }
-        when {
-            device == null && previousDeviceName != null ->
-                logFlash(ActivityLevel.WARN, "ESP32-C5 disconnected. Reconnect it over USB.")
-            device != null && previousDeviceName == null ->
-                logFlash(ActivityLevel.INFO, "ESP32-C5 detected: $deviceName.")
-            device != null && previousDeviceName != null && previousDeviceName != deviceName ->
-                logFlash(ActivityLevel.INFO, "ESP32-C5 changed to: $deviceName.")
-        }
+        firmware.deviceChanged(connectedEspressifDevice())
+        firmware.loadReleaseList()
     }
 
     private fun requestFirmwareFlash() {
-        logFlash(ActivityLevel.INFO, "Flash requested.")
-        if (flashAfterStop) return
-        val device = connectedEspressifDevice() ?: run {
-            logFlash(ActivityLevel.ERROR, "Cannot flash: no ESP32-C5 is connected.")
-            updateFlashingDeviceState()
-            return
-        }
-        if (status.running || status.replaying) {
-            logFlash(ActivityLevel.INFO, "Receiver is active. Stopping it automatically before flashing.")
-            beginStopForFlash()
-            return
-        }
-        ensureFlashUsbPermission(device)
+        if (enrollment.state.value.busy) return
+        firmware.requestFlash(connectedEspressifDevice())?.let(::requestFlashPermission)
     }
 
-    /** Sends the stop command and defers the flash until the service reports running = false. */
-    private fun beginStopForFlash() {
-        flashingState = flashingState.copy(
-            phase = FirmwareFlashingPhase.Ready,
-            message = "Stopping the receiver…",
-            progress = 0f,
-        )
-        flashAfterStop = true
-        mainHandler.postDelayed(flashStopTimeout, FLASH_STOP_TIMEOUT_MS)
-        model.dispatch(SessionCommand.Stop)
-    }
-
-    private fun ensureFlashUsbPermission(device: UsbDevice) {
-        if (usbManager.hasPermission(device)) {
-            startFirmwareFlash(device)
-            return
-        }
-        logFlash(ActivityLevel.INFO, "Requesting USB permission for the ESP32-C5…")
-        flashAfterPermission = true
-        val intent = Intent(CitsBridgeService.ACTION_USB_PERMISSION).setPackage(packageName)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        usbManager.requestPermission(device, PendingIntent.getBroadcast(this, 21, intent, flags))
-        flashingState = flashingState.copy(message = "Grant USB permission to continue flashing.")
-    }
-
-    private fun startFirmwareFlash(device: UsbDevice) {
-        val customUri = customFirmwareUri
-        val release = firmwareRelease
-        if (customUri == null && release == null) return
-        if (flashingState.busy) return
-        flashAfterStop = false
-        mainHandler.removeCallbacks(flashStopTimeout)
-        flashingState = flashingState.copy(
-            phase = FirmwareFlashingPhase.Downloading,
-            message = if (customUri != null) {
-                "Reading ${flashingState.firmwareName ?: "custom firmware"}…"
-            } else {
-                "Downloading and verifying ${release!!.firmwareName}…"
-            },
-            progress = 0f,
-        )
-        logFlash(
-            ActivityLevel.INFO,
-            if (customUri != null) {
-                "Reading custom firmware file ${flashingState.firmwareName ?: "firmware.bin"}…"
-            } else {
-                "Preparing to download ${release!!.firmwareName}…"
-            },
-        )
-        Thread {
-            runCatching {
-                val firmware = if (customUri != null) {
-                    contentResolver.openInputStream(customUri)?.use { input ->
-                        FirmwareFileReader.read(input) { bytesRead ->
-                            runOnUiThread {
-                                logFlashProgress(
-                                    "read",
-                                    ActivityLevel.INFO,
-                                    "Read ${formatFirmwareSize(bytesRead)} from the firmware file…",
-                                )
-                            }
-                        }
-                    } ?: throw java.io.IOException("Unable to open the custom firmware file")
-                } else {
-                    CodebergReleaseClient().downloadAndVerify(
-                        release = release!!,
-                        onProgress = { progress ->
-                            val percent = (progress * 100).toInt().coerceIn(0, 100)
-                            runOnUiThread {
-                                flashingState = flashingState.copy(progress = progress * 0.2f)
-                                logFlashProgress("download", ActivityLevel.INFO, "Downloading firmware — $percent%…")
-                            }
-                        },
-                        onStatus = { status ->
-                            runOnUiThread { logFlash(ActivityLevel.INFO, status) }
-                        },
-                    )
-                }
-                runOnUiThread {
-                    flashingState = flashingState.copy(
-                        phase = FirmwareFlashingPhase.Flashing,
-                        message = "Flashing ESP32-C5. Keep the cable connected…",
-                        progress = 0.2f,
-                    )
-                    logFlash(ActivityLevel.INFO, "Opening the USB serial interface…")
-                }
-                UsbCdcSerial(usbManager, device).use { serial ->
-                    serial.open(115_200)
-                    val transport = object : EspFlashTransport {
-                        override fun write(data: ByteArray) = serial.writeAll(data, 10_000)
-                        override fun read(buffer: ByteArray, timeoutMs: Int): Int = serial.read(buffer, timeoutMs)
-                        override fun setControlLines(dtr: Boolean, rts: Boolean) = serial.setControlLines(dtr, rts)
-                    }
-                    Esp32RomFlasher(transport).flash(
-                        firmware = firmware,
-                        onProgress = { progress ->
-                            val percent = (progress * 100).toInt().coerceIn(0, 100)
-                            runOnUiThread {
-                                flashingState = flashingState.copy(progress = 0.2f + progress * 0.8f)
-                                logFlashProgress("write", ActivityLevel.INFO, "Writing firmware — $percent%…")
-                            }
-                        },
-                        onStatus = { status ->
-                            runOnUiThread { logFlash(ActivityLevel.INFO, status) }
-                        },
-                    )
-                }
-            }.onSuccess {
-                runOnUiThread {
-                    flashingState = flashingState.copy(
-                        phase = FirmwareFlashingPhase.Complete,
-                        message = "Firmware flashed and verified successfully. Restart the receiver from the Home page.",
-                        progress = 1f,
-                    )
-                    logFlash(ActivityLevel.INFO, "Firmware flashed and verified successfully.")
-                }
-            }.onFailure { error ->
-                runOnUiThread {
-                    flashingState = flashingState.copy(
-                        phase = FirmwareFlashingPhase.Error,
-                        message = error.message ?: "Firmware flashing failed",
-                    )
-                    logFlash(ActivityLevel.ERROR, error.message ?: "Firmware flashing failed")
-                }
-            }
-        }.start()
+    private fun requestFlashPermission(device: UsbDevice) {
+        requestUsbPermission(device, UsbAction.Flash)
     }
 
     private fun chooseCustomFirmware() {
@@ -1186,51 +774,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         openFirmwareLauncher.launch(intent)
     }
 
-    private fun selectCustomFirmware(uri: Uri) {
-        customFirmwareUri = uri
-        val name = runCatching {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
-            }
-        }.getOrNull() ?: uri.lastPathSegment ?: "firmware.bin"
-        flashingState = flashingState.copy(
-            releaseTag = null,
-            firmwareName = name,
-            customFirmware = true,
-            phase = FirmwareFlashingPhase.WaitingForDevice,
-            message = "Custom firmware selected. Connect an ESP32-C5 over USB.",
-            progress = 0f,
-        )
-        logFlash(ActivityLevel.INFO, "Custom firmware selected: $name.")
-        updateFlashingDeviceState()
-    }
-
-    private fun useReleaseFirmware() {
-        if (flashingState.busy) return
-        customFirmwareUri = null
-        flashingState = flashingState.copy(customFirmware = false)
-        val release = firmwareRelease
-        when {
-            release != null -> selectFirmwareRelease(release)
-            flashingState.availableReleases.isNotEmpty() ->
-                applyDefaultReleaseSelection(flashingState.availableReleases)
-            else -> loadReleaseList(force = true)
-        }
-    }
-
     private fun connectedEspressifDevice(): UsbDevice? = devices.firstOrNull {
         it.vendorId == ESPRESSIF_USB_VENDOR_ID && it.productId == ESPRESSIF_USB_JTAG_SERIAL_PRODUCT_ID
-    }
-
-    private fun flashingTimestamp(): String =
-        LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
-
-    private fun logFlash(level: ActivityLevel, message: String) {
-        flashingLog = FirmwareFlashLog.add(flashingLog, flashingTimestamp(), level, message.trim())
-    }
-
-    private fun logFlashProgress(key: String, level: ActivityLevel, message: String) {
-        flashingLog = FirmwareFlashLog.addProgress(flashingLog, flashingTimestamp(), key, level, message.trim())
     }
 
     private fun startBridge(autoStartRecord: Boolean? = null) {
@@ -1328,7 +873,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             .putInt(PREF_VEHICLE_WIDTH_DM_PREFIX + code, dimensions.widthDm ?: 0)
             .putInt(PREF_VEHICLE_TRAILER_PREFIX + code, dimensions.trailer.code)
             .apply()
-        if (profile == sremProfile && status.camEnabled) configureCam(true)
+        if (profile == sremProfile && status.tx.camEnabled) configureCam(true)
     }
 
     /** A profile picked outside the settings is stored at once, and a running CAM broadcast switches to it. */
@@ -1337,7 +882,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         getSharedPreferences(CitsBridgeService.PREFS, MODE_PRIVATE).edit()
             .putInt(CitsBridgeService.PREF_VEHICLE_TYPE, profile.preferenceCode)
             .apply()
-        if (status.camEnabled) configureCam(true)
+        if (status.tx.camEnabled) configureCam(true)
     }
 
     private fun sendSrem(snapshot: IntersectionSnapshot, inboundLaneId: Int, outboundLaneId: Int) {
@@ -1381,7 +926,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         getSharedPreferences(CitsBridgeService.PREFS, MODE_PRIVATE).edit()
             .putBoolean(CitsBridgeService.PREF_TX_APPROVED, false)
             .apply()
-        if (status.running || status.camEnabled) {
+        if (status.source.active || status.tx.camEnabled) {
             model.dispatch(SessionCommand.RevokeTxApproval)
         }
         startTxShakeDetection()
@@ -1686,7 +1231,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         private const val INTERSECTION_LOCATION_MIN_TIME_MS = 500L
         private const val TX_SHAKE_THRESHOLD_G = 2.7f
         private const val TX_SHAKE_COOLDOWN_MS = 1_200L
-        private const val FLASH_STOP_TIMEOUT_MS = 5_000L
+        private const val EXTRA_USB_REQUEST = "uiUsbRequest"
         private const val ESPRESSIF_USB_VENDOR_ID = 0x303a
         private const val ESPRESSIF_USB_JTAG_SERIAL_PRODUCT_ID = 0x1001
         private const val PREF_LAST_NOTIFIED_UPDATE_TAG = "last_notified_app_update_tag"

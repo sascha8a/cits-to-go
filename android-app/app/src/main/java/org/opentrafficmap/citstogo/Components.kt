@@ -1,11 +1,12 @@
 package org.opentrafficmap.citstogo
 
-import org.opentrafficmap.citstogo.bridge.BridgeStatus
+import org.opentrafficmap.citstogo.util.sourceLabel
+import org.opentrafficmap.citstogo.util.brokerLabel
+import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.bridge.ConnectionMode
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,39 +66,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import android.content.Intent
-import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.core.content.ContextCompat
 import kotlin.math.sin
-import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.hypot
-import kotlin.math.sqrt
 import kotlinx.coroutines.delay
 import org.opentrafficmap.citstogo.ui.DragConfirmDirection
 import org.opentrafficmap.citstogo.ui.DragConfirmSlider
@@ -215,27 +198,28 @@ fun HomeIcon(icon: HomeIcon, color: Color, modifier: Modifier = Modifier) {
 
 @Composable
 fun StatusBand(
-    status: BridgeStatus,
+    status: SessionRuntime,
     connectionMode: ConnectionMode,
     packetsPerSecond: Double,
 ) {
     val context = LocalContext.current
-    val active = status.running
+    val active = status.source.active
     val containerColor = if (active) Color(ContextCompat.getColor(context, R.color.success_container)) else Color(ContextCompat.getColor(context, R.color.secondary_container))
     val borderColor = if (active) Color(ContextCompat.getColor(context, R.color.border_active)) else Color(ContextCompat.getColor(context, R.color.border))
     val contentColor = if (active) Color(ContextCompat.getColor(context, R.color.primary_variant)) else Color(ContextCompat.getColor(context, R.color.on_secondary_container))
     val modeLabel = when {
-        status.replaying -> "Replay mode"
-        status.pcapRecording -> "Recording PCAP"
+        status.source.replaying -> "Replay mode"
+        status.recording.armed -> "Recording armed"
+        status.recording.writer.active -> "Recording PCAP"
         active -> "Live capture"
         else -> "Idle"
     }
     val transportLabel = when {
-        status.replaying -> "PCAP source"
-        status.usbState.startsWith("Connected:") -> "${connectionMode.label} connected"
+        status.source.replaying -> "PCAP source"
+        status.source.connected -> "${connectionMode.label} connected"
         else -> connectionMode.label
     }
-    val mqttLabel = if (status.mqttState.equals("Disabled", ignoreCase = true)) "MQTT off" else "MQTT ${status.mqttState.lowercase()}"
+    val mqttLabel = context.brokerLabel(status.publisher.phase)
 
     Card(
         modifier = Modifier.fillMaxWidth().border(1.dp, borderColor, RoundedCornerShape(16.dp)),
@@ -277,14 +261,14 @@ fun ConfigPanel(
     onSelectDevice: (String) -> Unit,
     connectionMode: ConnectionMode,
     onConnectionModeChange: (ConnectionMode) -> Unit,
-    status: BridgeStatus,
+    status: SessionRuntime,
     onRefresh: () -> Unit,
 ) {
     val context = LocalContext.current
     val connectionText = when {
-        status.replaying -> "Using replay file"
-        status.usbState.startsWith("Connected:") -> "Receiver connected"
-        status.running -> status.usbState.ifBlank { "Connecting…" }
+        status.source.replaying -> "Using replay file"
+        status.source.connected -> "Receiver connected"
+        status.source.active -> context.sourceLabel(status.source)
         else -> "Receiver disconnected"
     }
     Card(
@@ -317,7 +301,7 @@ fun ConfigPanel(
                                 onConnectionModeChange(mode)
                                 if (mode == ConnectionMode.USB) onRefresh()
                             },
-                            enabled = !status.replaying,
+                            enabled = !status.source.replaying,
                             colors = if (selected) {
                                 ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                             } else {
@@ -335,7 +319,7 @@ fun ConfigPanel(
                     }
                 }
             }
-            if (connectionMode == ConnectionMode.USB && !status.replaying && devices.isNotEmpty() && selectedDeviceName == null) {
+            if (connectionMode == ConnectionMode.USB && !status.source.replaying && devices.isNotEmpty() && selectedDeviceName == null) {
                 devices.forEach { device ->
                     OutlinedButton(
                         onClick = { onSelectDevice(device.deviceName) },
@@ -352,7 +336,7 @@ fun ConfigPanel(
 
 @Composable
 fun ActionControls(
-    status: BridgeStatus,
+    status: SessionRuntime,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onStartPcap: () -> Unit,
@@ -369,33 +353,33 @@ fun ActionControls(
         Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = if (status.running) onStop else onStart,
+                    onClick = if (status.source.active) onStop else onStart,
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(9.dp),
-                    colors = if (status.running) {
+                    colors = if (status.source.active) {
                         ButtonDefaults.buttonColors(containerColor = Color(ContextCompat.getColor(context, R.color.error)))
                     } else {
                         ButtonDefaults.buttonColors()
                     },
                 ) {
-                    HomeIcon(if (status.running) HomeIcon.STOP else HomeIcon.CAPTURE, Color(ContextCompat.getColor(context, R.color.on_error)), Modifier.size(18.dp))
-                    Text(if (status.running) "Stop capture" else "Start capture", fontSize = 13.sp, modifier = Modifier.padding(start = 7.dp))
+                    HomeIcon(if (status.source.active) HomeIcon.STOP else HomeIcon.CAPTURE, Color(ContextCompat.getColor(context, R.color.on_error)), Modifier.size(18.dp))
+                    Text(if (status.source.active) "Stop capture" else "Start capture", fontSize = 13.sp, modifier = Modifier.padding(start = 7.dp))
                 }
                 OutlinedButton(
-                    onClick = if (status.pcapRecording) onStopPcap else onStartPcap,
+                    onClick = if (status.recording.canStop) onStopPcap else onStartPcap,
                     modifier = Modifier.weight(1f).height(48.dp),
-                    enabled = status.pcapRecording || status.running,
+                    enabled = status.recording.canStop || status.source.active,
                     shape = RoundedCornerShape(9.dp),
                 ) {
-                    HomeIcon(if (status.pcapRecording) HomeIcon.STOP else HomeIcon.RECORD, if (status.pcapRecording || status.running) MaterialTheme.colorScheme.secondary else Color(ContextCompat.getColor(context, R.color.disabled)), Modifier.size(18.dp))
-                    Text(if (status.pcapRecording) "Stop recording" else "Start recording", fontSize = 13.sp, modifier = Modifier.padding(start = 7.dp))
+                    HomeIcon(if (status.recording.canStop) HomeIcon.STOP else HomeIcon.RECORD, if (status.recording.canStop || status.source.active) MaterialTheme.colorScheme.secondary else Color(ContextCompat.getColor(context, R.color.disabled)), Modifier.size(18.dp))
+                    Text(if (status.recording.canStop) "Stop recording" else "Start recording", fontSize = 13.sp, modifier = Modifier.padding(start = 7.dp))
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = if (status.replaying) onStopReplay else onStartReplay,
+                    onClick = if (status.source.replaying) onStopReplay else onStartReplay,
                     modifier = Modifier.weight(1f).height(48.dp),
-                    enabled = status.replaying || !status.running,
+                    enabled = status.source.replaying || !status.source.active,
                     shape = RoundedCornerShape(9.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(ContextCompat.getColor(context, R.color.info_container)),
@@ -404,8 +388,8 @@ fun ActionControls(
                         disabledContentColor = Color(ContextCompat.getColor(context, R.color.disabled)),
                     ),
                 ) {
-                    HomeIcon(if (status.replaying) HomeIcon.STOP else HomeIcon.REPLAY, Color(ContextCompat.getColor(context, R.color.on_info_container)), Modifier.size(18.dp))
-                    Text(if (status.replaying) "Stop replay" else "Replay PCAP", fontSize = 13.sp, modifier = Modifier.padding(start = 7.dp))
+                    HomeIcon(if (status.source.replaying) HomeIcon.STOP else HomeIcon.REPLAY, Color(ContextCompat.getColor(context, R.color.on_info_container)), Modifier.size(18.dp))
+                    Text(if (status.source.replaying) "Stop replay" else "Replay PCAP", fontSize = 13.sp, modifier = Modifier.padding(start = 7.dp))
                 }
                 Box(Modifier.weight(1f))
             }
@@ -414,7 +398,7 @@ fun ActionControls(
 }
 
 @Composable
-fun Metrics(status: BridgeStatus, packetsPerSecond: Double) {
+fun Metrics(status: SessionRuntime, packetsPerSecond: Double) {
     val context = LocalContext.current
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -441,7 +425,7 @@ fun Metrics(status: BridgeStatus, packetsPerSecond: Double) {
                             Text("Received", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.labelLarge)
                         }
                         Text(
-                            status.packets.toString(),
+                            status.capture.packets.toString(),
                             fontSize = 28.sp,
                             lineHeight = 30.sp,
                             fontWeight = FontWeight.Bold,
@@ -458,12 +442,12 @@ fun Metrics(status: BridgeStatus, packetsPerSecond: Double) {
                 }
                 Column(Modifier.weight(1.6f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CompactMetricCard("Devices seen", status.discoveredDevices.toString(), HomeIcon.DISCOVERED, Modifier.weight(1f))
-                        CompactMetricCard("Queued", status.mqttQueued.toString(), HomeIcon.QUEUED, Modifier.weight(1f))
+                        CompactMetricCard("Devices seen", status.capture.discoveredDevices.toString(), HomeIcon.DISCOVERED, Modifier.weight(1f))
+                        CompactMetricCard("Queued", status.publisher.queued.toString(), HomeIcon.QUEUED, Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CompactMetricCard("Truncated", status.truncated.toString(), HomeIcon.DOCUMENT, Modifier.weight(1f))
-                        CompactMetricCard("Errors", status.protocolErrors.toString(), HomeIcon.ERROR, Modifier.weight(1f), status.protocolErrors > 0)
+                        CompactMetricCard("Truncated", status.capture.truncated.toString(), HomeIcon.DOCUMENT, Modifier.weight(1f))
+                        CompactMetricCard("Errors", status.capture.protocolErrors.toString(), HomeIcon.ERROR, Modifier.weight(1f), status.capture.protocolErrors > 0)
                     }
                 }
             }

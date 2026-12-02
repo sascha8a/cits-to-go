@@ -38,7 +38,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import org.opentrafficmap.citstogo.bridge.BridgeStatus
+import org.opentrafficmap.citstogo.util.sourceLabel
+import org.opentrafficmap.citstogo.util.brokerLabel
+import org.opentrafficmap.citstogo.util.recordingLabel
+import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.srem.SremProfile
 import org.opentrafficmap.citstogo.bridge.ConnectionMode
 
@@ -49,7 +52,7 @@ fun HomePage(
     onSelectDevice: (String) -> Unit,
     connectionMode: ConnectionMode,
     onConnectionModeChange: (ConnectionMode) -> Unit,
-    status: BridgeStatus,
+    status: SessionRuntime,
     onRefresh: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -62,35 +65,37 @@ fun HomePage(
     vehicleProfileTrailer: Boolean,
     onOpenVehicleProfile: () -> Unit,
 ) {
-    val packetsPerSecond = rememberPacketRate(status.packets, status.running)
+    val packetsPerSecond = rememberPacketRate(status.capture.packets, status.source.active)
     HomeStatusBanner(status)
-    vehicleProfile?.let { HomeVehicleProfile(it, vehicleProfileTrailer, status.camEnabled, onOpenVehicleProfile) }
+    vehicleProfile?.let { HomeVehicleProfile(it, vehicleProfileTrailer, status.tx.camEnabled, onOpenVehicleProfile) }
     Text("Connection", fontSize = 20.sp, fontWeight = FontWeight.Medium)
     ConnectionTabs(
         selectedMode = connectionMode,
-        locked = status.running || status.replaying,
+        locked = status.source.active,
         onModeChange = onConnectionModeChange,
         onRefresh = onRefresh,
     )
     ConnectionDeviceList(devices, selectedDeviceName, connectionMode, status, onSelectDevice)
     HomeActions(status, onStart, onStop, onStartPcap, onStopPcap, onStartReplay, onStopReplay)
-    if (status.pcapPhase != "Stopped") Text("PCAP: ${status.pcapPhase}")
-    if (status.pcapError.isNotBlank()) Text(status.pcapError, color = MaterialTheme.colorScheme.error)
-    if (status.mqttError.isNotBlank()) Text(status.mqttError, color = MaterialTheme.colorScheme.error)
-    if (status.pcapDropped > 0) Text("PCAP frames lost: ${status.pcapDropped}", color = MaterialTheme.colorScheme.error)
+    LocalContext.current.recordingLabel(status.recording)?.let { Text(it) }
+    status.recording.writer.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    status.publisher.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (status.recording.writer.dropped > 0) Text("PCAP frames lost: ${status.recording.writer.dropped}", color = MaterialTheme.colorScheme.error)
     HomeMetrics(status, packetsPerSecond, onOpenDiscoveredStations)
 }
 
 @Composable
-private fun HomeStatusBanner(status: BridgeStatus) {
+private fun HomeStatusBanner(status: SessionRuntime) {
     val context = LocalContext.current
-    val detail = "${status.usbState.ifBlank { "Stopped" }} | MQTT ${status.mqttState.ifBlank { "Disabled" }}"
-    val bannerColor = if (status.running) {
+    val sourceLabel = context.sourceLabel(status.source)
+    val detail = "$sourceLabel | ${context.brokerLabel(status.publisher.phase)}"
+    val receiving = status.source.connected || (status.source as? SourceState.Replay)?.phase == ReplayPhase.Playing
+    val bannerColor = if (receiving) {
         Color(ContextCompat.getColor(context, R.color.success))
     } else {
         Color(ContextCompat.getColor(context, R.color.secondary_variant))
     }
-    val bannerInk = if (status.running) {
+    val bannerInk = if (receiving) {
         Color(ContextCompat.getColor(context, R.color.on_success))
     } else {
         Color(ContextCompat.getColor(context, R.color.on_secondary_variant))
@@ -106,10 +111,9 @@ private fun HomeStatusBanner(status: BridgeStatus) {
         ) {
             Text(
                 when {
-                    status.running && status.usbState == "USB permission required" ->
-                        "Waiting for USB permission"
-                    status.running -> "Capture active"
-                    else -> "Capture stopped"
+                    status.source.connected -> stringResource(R.string.capture_active)
+                    status.source == SourceState.Idle -> stringResource(R.string.capture_stopped)
+                    else -> sourceLabel
                 },
                 color = bannerInk,
                 fontSize = 20.sp,
@@ -176,10 +180,10 @@ private fun ConnectionDeviceList(
     devices: List<UsbDevice>,
     selectedDeviceName: String?,
     connectionMode: ConnectionMode,
-    status: BridgeStatus,
+    status: SessionRuntime,
     onSelectDevice: (String) -> Unit,
 ) {
-    if (connectionMode == ConnectionMode.USB && !status.running && !status.replaying && devices.isNotEmpty() && selectedDeviceName == null) {
+    if (connectionMode == ConnectionMode.USB && !status.source.active && devices.isNotEmpty() && selectedDeviceName == null) {
         devices.forEach { device ->
             TextButton(onClick = { onSelectDevice(device.deviceName) }, modifier = Modifier.fillMaxWidth()) {
                 Text(deviceName(device))
@@ -190,7 +194,7 @@ private fun ConnectionDeviceList(
 
 @Composable
 private fun HomeActions(
-    status: BridgeStatus,
+    status: SessionRuntime,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onStartPcap: () -> Unit,
@@ -199,29 +203,29 @@ private fun HomeActions(
     onStopReplay: () -> Unit,
 ) {
     HomeActionButton(
-        label = if (status.running) "Stop" else "Start",
-        enabled = !status.replaying,
-        onClick = if (status.running) onStop else onStart,
-        stopping = status.running,
+        label = if (status.source.active) "Stop" else "Start",
+        enabled = !status.source.replaying,
+        onClick = if (status.source.active) onStop else onStart,
+        stopping = status.source.active,
     )
     HomeActionButton(
         label = when {
-            status.pcapPhase == "Armed" -> "Disarm recording"
-            status.pcapRecording -> "Stop recording"
-            !status.running -> "Arm PCAP recording"
+            status.recording.armed -> "Disarm recording"
+            status.recording.canStop -> "Stop recording"
+            !status.source.active -> "Arm PCAP recording"
             else -> "Record PCAP"
         },
-        enabled = status.pcapRecording || !status.replaying,
-        onClick = if (status.pcapRecording) onStopPcap else onStartPcap,
-        stopping = status.pcapRecording,
+        enabled = status.recording.canStop || !status.source.replaying,
+        onClick = if (status.recording.canStop) onStopPcap else onStartPcap,
+        stopping = status.recording.canStop,
         actionColor = true,
     )
     HomeActionButton(
-        label = if (status.replaying) "Stop replay" else "Replay PCAP",
-        enabled = status.replaying || !status.running,
-        onClick = if (status.replaying) onStopReplay else onStartReplay,
+        label = if (status.source.replaying) "Stop replay" else "Replay PCAP",
+        enabled = status.source.replaying || !status.source.active,
+        onClick = if (status.source.replaying) onStopReplay else onStartReplay,
         replay = true,
-        stopping = status.replaying,
+        stopping = status.source.replaying,
         actionColor = true,
     )
 }
@@ -262,17 +266,17 @@ private fun HomeActionButton(
 
 @Composable
 private fun HomeMetrics(
-    status: BridgeStatus,
+    status: SessionRuntime,
     packetsPerSecond: Double,
     onOpenDiscoveredStations: () -> Unit,
 ) {
     val metrics = listOf(
-        HomeMetric("Packets", status.packets, String.format(java.util.Locale.US, "%.1f", packetsPerSecond)),
-        HomeMetric("Published", status.mqttPublished),
-        HomeMetric("Queued", status.mqttQueued),
-        HomeMetric("PCAP", status.pcapPackets),
-        HomeMetric("Discovered", status.discoveredDevices, onClick = onOpenDiscoveredStations),
-        HomeMetric("Truncated", status.truncated),
+        HomeMetric("Packets", status.capture.packets, String.format(java.util.Locale.US, "%.1f", packetsPerSecond)),
+        HomeMetric("Published", status.publisher.published),
+        HomeMetric("Queued", status.publisher.queued),
+        HomeMetric("PCAP", status.recording.writer.written),
+        HomeMetric("Discovered", status.capture.discoveredDevices, onClick = onOpenDiscoveredStations),
+        HomeMetric("Truncated", status.capture.truncated),
     )
     metrics.chunked(2).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

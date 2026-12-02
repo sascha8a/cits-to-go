@@ -1,0 +1,62 @@
+package org.opentrafficmap.citstogo.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.opentrafficmap.citstogo.bridge.ConnectionMode
+
+data class CaptureIntent(val mode: ConnectionMode, val automatic: Boolean)
+
+sealed interface LinkState {
+    data object WaitingForDevice : LinkState
+    data object WaitingForPermission : LinkState
+    data class Opening(val attempt: Long) : LinkState
+    data class Connected(val attempt: Long, val description: String) : LinkState
+    data class Retry(val reason: String) : LinkState
+}
+
+enum class ReplayPhase { Opening, Playing, Complete, Failed }
+
+sealed interface SourceState {
+    data object Idle : SourceState
+    data class Live(val intent: CaptureIntent, val link: LinkState) : SourceState
+    data class Replay(val generation: Long, val phase: ReplayPhase) : SourceState
+
+    val replaying: Boolean get() = this is Replay && (phase == ReplayPhase.Opening || phase == ReplayPhase.Playing)
+    val active: Boolean get() = this is Live || replaying
+    val connected: Boolean get() = this is Live && link is LinkState.Connected
+    val shouldStopAfterUnplug: Boolean
+        get() = this is Live && intent.mode == ConnectionMode.USB && intent.automatic &&
+            (link is LinkState.WaitingForDevice || link is LinkState.Retry)
+}
+
+/** All transitions are invoked by the session coordinator. Closing an attempt invalidates its events. */
+internal class SourceLifecycle {
+    private val current = MutableStateFlow<SourceState>(SourceState.Idle)
+    val state = current.asStateFlow()
+    val live get() = current.value as? SourceState.Live
+
+    fun start(intent: CaptureIntent) { current.value = SourceState.Live(intent, LinkState.WaitingForDevice) }
+    fun waiting(link: LinkState) {
+        require(link is LinkState.WaitingForDevice || link is LinkState.WaitingForPermission || link is LinkState.Retry)
+        live?.let { current.value = it.copy(link = link) }
+    }
+    fun opening(attempt: Long) {
+        val source = checkNotNull(live)
+        current.value = source.copy(link = LinkState.Opening(attempt))
+    }
+    fun connected(attempt: Long, description: String): Boolean {
+        val source = live ?: return false
+        if (source.link != LinkState.Opening(attempt)) return false
+        current.value = source.copy(link = LinkState.Connected(attempt, description))
+        return true
+    }
+    fun replay(generation: Long) { current.value = SourceState.Replay(generation, ReplayPhase.Opening) }
+    fun replayPhase(generation: Long, phase: ReplayPhase): Boolean {
+        val source = current.value as? SourceState.Replay ?: return false
+        if (source.generation != generation || !source.replaying) return false
+        if (phase == ReplayPhase.Opening || phase == ReplayPhase.Playing && source.phase != ReplayPhase.Opening) return false
+        current.value = source.copy(phase = phase)
+        return true
+    }
+    fun stop() { current.value = SourceState.Idle }
+}

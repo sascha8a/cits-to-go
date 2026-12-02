@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.opentrafficmap.citstogo.bridge.BridgeStatus
 import org.opentrafficmap.citstogo.bridge.CitsBridgeService
 import org.opentrafficmap.citstogo.bridge.ConnectionMode
 import org.opentrafficmap.citstogo.cam.StationType
@@ -48,7 +47,7 @@ sealed interface SessionCommand {
 data class StationSnapshot(val stations: List<DiscoveredStation> = emptyList(), val roadSideUnits: List<DiscoveredStation> = emptyList())
 
 data class SessionSnapshot(
-    val status: BridgeStatus = BridgeStatus(),
+    val runtime: SessionRuntime = SessionRuntime(),
     val stations: StationSnapshot = StationSnapshot(),
     val intersections: List<IntersectionSnapshot> = emptyList(),
     val map: LiveMapSnapshot? = null,
@@ -84,7 +83,7 @@ internal class AndroidSessionRepository(context: Context) : SessionRepository {
                 if (!hasAttached) {
                     val previous = mutableState.value
                     mutableState.value = previous.copy(stations = restored.stations,
-                        status = previous.status.copy(discoveredDevices = restored.status.discoveredDevices))
+                        runtime = previous.runtime.copy(capture = restored.runtime.capture))
                 }
             }
         }
@@ -101,12 +100,7 @@ internal class AndroidSessionRepository(context: Context) : SessionRepository {
     @Synchronized fun detach(engine: Any) {
         if (owner !== engine) return
         owner = null
-        val old = mutableState.value
-        mutableState.value = old.copy(status = old.status.copy(
-            running = false, replaying = false, pcapRecording = armedRecordingUri != null, camEnabled = false,
-            pcapPhase = if (armedRecordingUri != null) "Armed" else old.status.pcapPhase.takeIf { it == "Failed" } ?: "Stopped",
-            usbState = if (old.status.running) "Stopped" else old.status.usbState, mqttState = "Disabled", firmwareStatistics = null, bleDebugParameters = null,
-        ))
+        // The coordinator publishes its terminal snapshot before relinquishing ownership.
     }
 
     override fun dispatch(command: SessionCommand) {
@@ -119,7 +113,7 @@ internal class AndroidSessionRepository(context: Context) : SessionRepository {
             synchronized(this) {
                 val old = mutableState.value
                 val error = "Could not start session command: ${e.message}"
-                mutableState.value = old.copy(status = old.status.copy(lastError = error), logLine = error)
+                mutableState.value = old.copy(runtime = old.runtime.copy(lastError = error), logLine = error)
             }
         }
     }
@@ -128,6 +122,6 @@ internal class AndroidSessionRepository(context: Context) : SessionRepository {
         val prefs = app.getSharedPreferences(CitsBridgeService.PREFS, Context.MODE_PRIVATE)
         val store = StationDiscoveryStore().apply { restore(prefs.getString(CitsBridgeService.PREF_DISCOVERED_STATIONS, null)) }
         val count = prefs.getStringSet(CitsBridgeService.PREF_DISCOVERED_MAC_ADDRESSES, emptySet())?.size?.toLong() ?: 0L
-        return SessionSnapshot(status = BridgeStatus(discoveredDevices = count), stations = StationSnapshot(store.snapshot(), store.roadSideUnits()))
+        return SessionSnapshot(runtime = SessionRuntime(capture = CaptureMetrics(discoveredDevices = count)), stations = StationSnapshot(store.snapshot(), store.roadSideUnits()))
     }
 }

@@ -5,12 +5,15 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.opentrafficmap.citstogo.data.BrokerPhase
+import org.opentrafficmap.citstogo.data.PublisherState
 import org.opentrafficmap.citstogo.bridge.MiniMqttClient
 import org.opentrafficmap.citstogo.bridge.MqttSpool
 
 internal data class MqttConfiguration(val uri: String, val nodeId: String, val batchThreshold: Int, val maxAgeMs: Long)
-internal data class MqttNodeState(val phase: String, val published: Long, val queued: Long, val dropped: Long, val error: String?)
-
+internal data class BrokerState(val phase: BrokerPhase, val error: String? = null)
 /** The disk spool and network are separate workers: a blocked socket never blocks frame delivery. */
 internal class MqttPublisherNode(
     parent: CoroutineScope,
@@ -25,8 +28,8 @@ internal class MqttPublisherNode(
     private val client = AtomicReference<MiniMqttClient?>()
     private val published = AtomicLong()
     private val dropped = AtomicLong()
-    @Volatile private var phase = "Disabled"
-    @Volatile private var networkError: String? = null
+    private val lifecycle = MutableStateFlow(BrokerState(BrokerPhase.Disabled))
+    val broker = lifecycle.asStateFlow()
     @Volatile private var spoolError: String? = null
     @Volatile private var queued = spool.pendingCount()
     @Volatile private var spoolDropped = spool.capacityDrops()
@@ -36,6 +39,7 @@ internal class MqttPublisherNode(
                 spool.append(frame.packet.payload)
                 queued = spool.pendingCount()
                 spoolDropped = spool.capacityDrops()
+                spoolError = null
             } catch (e: Exception) {
                 dropped.incrementAndGet()
                 spoolError = "MQTT spool failed: ${e.message}"
@@ -45,7 +49,7 @@ internal class MqttPublisherNode(
     private val networkWorker = scope.launch {
         while (isActive) {
             val requested = config.get()
-            if (requested == null) { phase = "Disabled"; delay(100); continue }
+            if (requested == null) { delay(100); continue }
             var retryMs = 1_000L
             while (isActive && config.get() === requested) {
                 val broker = MiniMqttClient()
@@ -53,11 +57,10 @@ internal class MqttPublisherNode(
                 var failed = false
                 try {
                     if (config.get() !== requested) break
-                    phase = "Connecting"
+                    transition(requested, BrokerPhase.Connecting)
                     runInterruptible { broker.connect(requested.uri, requested.nodeId, appVersion) }
                     if (config.get() !== requested) break
-                    phase = "Connected"
-                    networkError = null
+                    transition(requested, BrokerPhase.Connected)
                     retryMs = 1_000
                     val connectedAt = elapsedMs()
                     var lastStatsAt = connectedAt
@@ -89,8 +92,7 @@ internal class MqttPublisherNode(
                 catch (e: Exception) {
                     if (config.get() === requested) {
                         failed = true
-                        phase = "Reconnecting"
-                        networkError = "MQTT connection/publish failed: ${e.message}"
+                        transition(requested, BrokerPhase.Reconnecting, "MQTT connection/publish failed: ${e.message}")
                     }
                 } finally {
                     // Closing a broken socket must not wait on a graceful goodbye.
@@ -106,18 +108,25 @@ internal class MqttPublisherNode(
             }
         }
     }
-    fun configure(requested: MqttConfiguration?) {
+    @Synchronized private fun transition(owner: MqttConfiguration, next: BrokerPhase, error: String? = null) {
+        if (config.get() !== owner) return
+        lifecycle.value = BrokerState(next, error)
+    }
+
+    @Synchronized fun configure(requested: MqttConfiguration?) {
         val previous = config.get()
         if (previous == requested) return
         config.set(requested)
-        phase = if (requested == null) "Disabled" else "Connecting"
-        networkError = null
+        lifecycle.value = BrokerState(if (requested == null) BrokerPhase.Disabled else BrokerPhase.Connecting)
         client.get()?.abandon()
     }
     override fun offer(frame: EngineFrame) {
         if (config.get() != null && !queue.trySend(frame).isSuccess) dropped.incrementAndGet()
     }
-    fun state() = MqttNodeState(if (config.get() == null) "Disabled" else phase, published.get(), queued, dropped.get() + spoolDropped, spoolError ?: networkError)
+    fun state(): PublisherState {
+        val connection = broker.value
+        return PublisherState(connection.phase, published.get(), queued, dropped.get() + spoolDropped, spoolError ?: connection.error)
+    }
     override fun close() {
         configure(null)
         queue.close()

@@ -15,7 +15,7 @@ import org.opentrafficmap.citstogo.IntersectionSortMode
 import org.opentrafficmap.citstogo.TxApprovalPromptState
 import org.opentrafficmap.citstogo.BuildConfig
 
-import org.opentrafficmap.citstogo.bridge.BridgeStatus
+import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.bridge.ConnectionMode
 import android.content.Context
 import android.content.res.Configuration
@@ -30,23 +30,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -54,7 +46,6 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDrawerState
@@ -70,7 +61,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -223,7 +213,7 @@ fun CitsApp(
     onMaxQueueLengthChange: (String) -> Unit,
     maxQueueAgeSeconds: String,
     onMaxQueueAgeSecondsChange: (String) -> Unit,
-    status: BridgeStatus,
+    status: SessionRuntime,
     discoveredStations: List<DiscoveredStation>,
     stationTableState: StationTableState,
     onStationTableStateChange: (StationTableState) -> Unit,
@@ -547,11 +537,11 @@ fun CitsApp(
                                             ?: focus
                                     },
                                     onFocusStationCleared = { mapFocusStation = null },
-                                    ownVehicleProfile = sremProfile.takeIf { status.camEnabled },
-                                    ownTrailer = status.camEnabled && ownDimensions.reportsTrailer,
+                                    ownVehicleProfile = sremProfile.takeIf { status.tx.camEnabled },
+                                    ownTrailer = status.tx.camEnabled && ownDimensions.reportsTrailer,
                                     currentPosition = currentPosition,
                                     darkTheme = resolveDarkTheme(themeMode, isSystemInDarkTheme()),
-                                    receiving = status.running,
+                                    receiving = status.source.active,
                                     modifier = mapModifier,
                                 )
                             }
@@ -559,7 +549,7 @@ fun CitsApp(
                         AppPage.Flashing -> FlashingPage(
                             state = flashingState,
                             log = flashingLog,
-                            bridgeRunning = status.running,
+                            bridgeRunning = status.source.active,
                             onRetryRelease = onRetryFirmwareRelease,
                             onSelectRelease = onSelectFirmwareRelease,
                             onChooseCustomFirmware = onChooseCustomFirmware,
@@ -579,7 +569,7 @@ fun CitsApp(
                             onSaveVehicleDimensions = onSaveVehicleDimensions,
                             txApproved = txApproved,
                             sremProfile = sremProfile,
-                            bridgeRunning = status.running,
+                            bridgeRunning = status.source.active,
                             bluetoothEnrollmentRunning = bluetoothEnrollmentRunning,
                             bluetoothEnrollmentMessage = bluetoothEnrollmentMessage,
                             bluetoothEnrollmentError = bluetoothEnrollmentError,

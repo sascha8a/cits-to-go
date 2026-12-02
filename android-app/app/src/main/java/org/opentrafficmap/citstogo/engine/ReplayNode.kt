@@ -2,12 +2,15 @@ package org.opentrafficmap.citstogo.engine
 
 import java.io.Closeable
 import java.io.InputStream
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.opentrafficmap.citstogo.bridge.PcapReader
 import org.opentrafficmap.citstogo.bridge.PcapReplay
 import org.opentrafficmap.citstogo.protocol.CitsPacket
+
+internal enum class PlaybackPhase { Created, Opening, Playing, Complete, Failed, Closed }
 
 internal class ReplayNode(
     parent: CoroutineScope,
@@ -18,19 +21,25 @@ internal class ReplayNode(
     private val emit: (EngineFrame) -> Unit,
     private val finished: (ReplayNode, Exception?) -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val opened: (ReplayNode) -> Unit = {},
 ) : Closeable {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]) + dispatcher)
-    private val closed = AtomicBoolean(false)
+    private val lifecycle = MutableStateFlow(PlaybackPhase.Created)
+    val phase = lifecycle.asStateFlow()
     private val stream = AtomicReference<InputStream?>()
     fun start() {
+        if (!lifecycle.compareAndSet(PlaybackPhase.Created, PlaybackPhase.Opening)) return
         scope.launch {
             try {
                 runInterruptible {
                     open().buffered().use { input ->
                         stream.set(input)
-                        if (closed.get()) return@use
+                        if (phase.value != PlaybackPhase.Opening) return@use
                         var sequence = 0L
-                        PcapReplay(elapsedUs, Thread::sleep).run(PcapReader(input), { !closed.get() }) { frame ->
+                        val reader = PcapReader(input)
+                        if (!lifecycle.compareAndSet(PlaybackPhase.Opening, PlaybackPhase.Playing)) return@use
+                        opened(this@ReplayNode)
+                        PcapReplay(elapsedUs, Thread::sleep).run(reader, { phase.value == PlaybackPhase.Playing }) { frame ->
                             emit(EngineFrame(session, CitsPacket(
                                 sequence = ++sequence, timestampUs = frame.timestampUs,
                                 frequencyMhz = frame.frequencyMhz ?: 0, rssiDbm = frame.rssiDbm ?: 0,
@@ -41,14 +50,18 @@ internal class ReplayNode(
                         }
                     }
                 }
-                if (!closed.get()) finished(this@ReplayNode, null)
+                if (lifecycle.compareAndSet(PlaybackPhase.Playing, PlaybackPhase.Complete)) finished(this@ReplayNode, null)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (!closed.get()) finished(this@ReplayNode, e) }
+            catch (e: Exception) {
+                if (lifecycle.compareAndSet(PlaybackPhase.Opening, PlaybackPhase.Failed) ||
+                    lifecycle.compareAndSet(PlaybackPhase.Playing, PlaybackPhase.Failed)
+                ) finished(this@ReplayNode, e)
+            }
             finally { stream.set(null) }
         }
     }
     override fun close() {
-        if (!closed.compareAndSet(false, true)) return
+        lifecycle.value = PlaybackPhase.Closed
         scope.cancel()
         runCatching { stream.getAndSet(null)?.close() }
     }

@@ -1,6 +1,6 @@
 package org.opentrafficmap.citstogo
 
-import org.opentrafficmap.citstogo.bridge.BridgeStatus
+import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.srem.SremProfile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +44,7 @@ import org.opentrafficmap.citstogo.cam.CamInterval
 
 @Composable
 fun CamBroadcastPage(
-    status: BridgeStatus,
+    status: SessionRuntime,
     logLine: String,
     intervalMs: String,
     onIntervalChange: (String) -> Unit,
@@ -94,7 +94,7 @@ fun CamBroadcastPage(
 
 @Composable
 private fun CamPanel(
-    status: BridgeStatus,
+    status: SessionRuntime,
     intervalMs: String,
     onIntervalChange: (String) -> Unit,
     debugMenuEnabled: Boolean,
@@ -157,7 +157,7 @@ private fun CamPanel(
                 onValueChange = onIntervalChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                enabled = !status.camEnabled,
+                enabled = !status.tx.camEnabled,
                 label = { Text("Broadcast interval") },
                 suffix = { Text("ms") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -165,20 +165,20 @@ private fun CamPanel(
             )
 
             Button(
-                onClick = { onConfigure(!status.camEnabled) },
-                enabled = status.running,
+                onClick = { onConfigure(!status.tx.camEnabled) },
+                enabled = status.source.connected,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = if (status.camEnabled) {
+                colors = if (status.tx.camEnabled) {
                     ButtonDefaults.buttonColors(containerColor = Color(ContextCompat.getColor(context, R.color.error)))
                 } else {
                     ButtonDefaults.buttonColors()
                 },
             ) {
                 Text(
-                    if (status.camEnabled) "Stop CAM broadcast" else "Start CAM broadcast",
+                    if (status.tx.camEnabled) "Stop CAM broadcast" else "Start CAM broadcast",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -285,7 +285,7 @@ private fun CamStressIntervalCard(debugMenuEnabled: Boolean) {
 
 @Composable
 private fun CamPrivacyPanel(
-    status: BridgeStatus,
+    status: SessionRuntime,
     randomizationEnabled: Boolean,
     onRandomizationEnabledChange: (Boolean) -> Unit,
     randomizationIntervalSeconds: String,
@@ -334,7 +334,7 @@ private fun CamPrivacyPanel(
                         .padding(start = 12.dp),
                 ) {
                     // The switch cannot be moved while a broadcast runs, so the words fade with it.
-                    val rowAlpha = if (status.camEnabled) DisabledContentAlpha else 1f
+                    val rowAlpha = if (status.tx.camEnabled) DisabledContentAlpha else 1f
                     Text(
                         "Address randomization",
                         style = MaterialTheme.typography.titleMedium,
@@ -350,7 +350,7 @@ private fun CamPrivacyPanel(
                 Switch(
                     checked = randomizationEnabled,
                     onCheckedChange = onRandomizationEnabledChange,
-                    enabled = !status.camEnabled,
+                    enabled = !status.tx.camEnabled,
                     colors = citsSwitchColors(context),
                 )
             }
@@ -365,7 +365,7 @@ private fun CamPrivacyPanel(
                 onValueChange = onRandomizationIntervalChange,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                enabled = !status.camEnabled && randomizationEnabled,
+                enabled = !status.tx.camEnabled && randomizationEnabled,
                 label = { Text("Randomize every") },
                 placeholder = { Text("60") },
                 suffix = { Text("s") },

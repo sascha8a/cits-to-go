@@ -7,6 +7,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import org.opentrafficmap.citstogo.data.BrokerPhase
+import org.opentrafficmap.citstogo.data.WriterPhase
 import org.opentrafficmap.citstogo.bridge.CtgByteTransport
 import org.opentrafficmap.citstogo.bridge.PcapReader
 import org.opentrafficmap.citstogo.bridge.MqttSpool
@@ -93,9 +96,17 @@ internal object EngineScenarios {
     fun recorderFailure() = runBlocking {
         val failed = CompletableDeferred<String>()
         val node = RecorderNode(this, { throw IOException("unavailable document") }, { _, error -> failed.complete(error) })
+        val observed = mutableListOf<EngineFrame>()
+        val published = mutableListOf<EngineFrame>()
+        val graph = FrameGraph(FrameSink { observed.add(it) })
+        graph.setRecorder(node)
+        graph.setPublisher(FrameSink { published.add(it) })
+        graph.activate(usb)
         check(withTimeout(3000) { failed.await() }.contains("unavailable document"))
+        check(graph.emit(frame(1)))
+        check(observed.size == 1 && published.size == 1)
         node.close()
-        check(node.state().phase == "Failed" && node.state().error != null && !node.state().active)
+        check(node.state().phase == WriterPhase.Failed && node.state().error != null && !node.state().active)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -119,6 +130,7 @@ internal object EngineScenarios {
                 dispatcher = Dispatchers.Unconfined, previousFinalization = finalization,
             )
             check(!openedReplacement.get())
+            check(first.phase.value == WriterPhase.Finalizing && replacement.phase.value == WriterPhase.Opening)
             replacement.offer(frame(2))
             val replacementFinalization = replacement.finish()
             release.countDown()
@@ -184,7 +196,45 @@ internal object EngineScenarios {
         node.connect()
         check(entered.await(3, TimeUnit.SECONDS))
         node.close()
-        check(closed.get() && !ready.get() && node.connectedTransport == null)
+        check(closed.get() && !ready.get() && node.connectedTransport == null && node.phase.value == AttemptPhase.Closed)
+    }
+
+    fun cancelOpeningReplay() = runBlocking {
+        val entered = CountDownLatch(1)
+        val ended = CountDownLatch(1)
+        val calledBack = AtomicBoolean(false)
+        val node = ReplayNode(this, replay, open = {
+            entered.countDown()
+            try { Thread.sleep(30_000) } finally { ended.countDown() }
+            ByteArrayInputStream(byteArrayOf())
+        }, elapsedUs = { 0 }, wallMs = { 0 }, emit = { calledBack.set(true) },
+            finished = { _, _ -> calledBack.set(true) }, opened = { calledBack.set(true) })
+        check(run { node.start(); entered.await(3, TimeUnit.SECONDS) })
+        node.close()
+        check(ended.await(3, TimeUnit.SECONDS))
+        check(node.phase.value == PlaybackPhase.Closed && !calledBack.get())
+    }
+
+    fun brokerFailureDoesNotPreventSpooling() = runBlocking {
+        val directory = java.nio.file.Files.createTempDirectory("mqtt-node-test").toFile()
+        try {
+            val offsets = object : SpoolOffsets {
+                var offset = 0L
+                override fun load() = offset
+                override fun save(readOffset: Long) { offset = readOffset }
+            }
+            val spool = MqttSpool(java.io.File(directory, "spool"), offsets)
+            MqttPublisherNode(this, spool, "test", { System.nanoTime() / 1_000_000 }).use { node ->
+                node.configure(MqttConfiguration("unsupported://broker", "test", 1, 0))
+                node.offer(frame(1))
+                withTimeout(3_000) { node.broker.first { it.phase == BrokerPhase.Reconnecting } }
+                node.configure(null)
+                check(node.broker.value.phase == BrokerPhase.Disabled)
+            }
+            check(spool.pendingCount() == 1L)
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 }
 
@@ -195,6 +245,8 @@ fun main() {
         "recorder failure" to EngineScenarios::recorderFailure,
         "recorder replacement during finalization" to EngineScenarios::recorderReplacementWaitsForFinalization,
         "cancel opening transport" to EngineScenarios::cancelOpeningConnection,
+        "cancel opening replay" to EngineScenarios::cancelOpeningReplay,
+        "spool during broker failure" to EngineScenarios::brokerFailureDoesNotPreventSpooling,
         "MQTT spool concurrent eviction and recovery" to EngineScenarios::spoolOverflowDuringPublish)
     for ((name, run) in cases) { run(); println("PASS: $name") }
 }

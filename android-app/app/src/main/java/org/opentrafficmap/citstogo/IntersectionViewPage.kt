@@ -10,17 +10,13 @@ import android.graphics.Paint as AndroidPaint
 import android.graphics.Typeface as AndroidTypeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,9 +30,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,9 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -59,7 +50,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color as UiColor
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -71,21 +61,14 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlinx.coroutines.delay
-import org.opentrafficmap.citstogo.bridge.BridgeStatus
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService
+import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.intersection.ConnectionTapTarget
 import org.opentrafficmap.citstogo.intersection.CountdownLabelBounds
 import org.opentrafficmap.citstogo.intersection.Float2
@@ -123,7 +106,6 @@ private const val DOUBLE_TAP_TIMEOUT_MS = 300L
 private const val TAP_TIMEOUT_MS = 220L
 private const val QUICK_SCALE_SENSITIVITY = 0.006f
 internal const val SREM_MAX_LOCATION_AGE_MS = 5_000L
-private const val SREM_RESPONSE_TIMEOUT_MS = 15_000L
 
 
 @Composable
@@ -131,7 +113,7 @@ fun IntersectionViewPage(
     snapshots: List<IntersectionSnapshot>,
     sortMode: IntersectionSortMode,
     onSortModeChange: (IntersectionSortMode) -> Unit,
-    status: BridgeStatus,
+    status: SessionRuntime,
     currentPosition: DevicePosition?,
     txApproved: Boolean,
     sremProfile: SremProfile,
@@ -228,7 +210,7 @@ fun IntersectionViewPage(
 @Composable
 private fun IntersectionPageContent(
     snapshot: IntersectionSnapshot?,
-    status: BridgeStatus,
+    status: SessionRuntime,
     currentPosition: DevicePosition?,
     txApproved: Boolean,
     sremProfile: SremProfile,
@@ -259,7 +241,7 @@ private fun IntersectionPageContent(
         if (snapshot?.available != true) {
             Text("Waiting for MAPEM/SPATEM", style = MaterialTheme.typography.titleMedium)
             Text(
-                if (status.running) "No intersection message has been decoded yet." else "Start capture to receive intersection messages.",
+                if (status.source.active) "No intersection message has been decoded yet." else "Start capture to receive intersection messages.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.secondary,
             )
@@ -321,7 +303,7 @@ private fun SremRequestPanel(
     selectedLaneIds: List<Int>,
     state: SremRequestUiState,
     txApproved: Boolean,
-    status: BridgeStatus,
+    status: SessionRuntime,
     currentPosition: DevicePosition?,
     onClear: () -> Unit,
     onSend: () -> Unit,
@@ -331,7 +313,7 @@ private fun SremRequestPanel(
     val sliderEnabled = selectedPair != null &&
         state == SremRequestUiState.Ready &&
         txApproved &&
-        status.running &&
+        status.source.connected &&
         currentPosition?.isFreshForSrem() == true
     val displayState = if (selectedPair != null && state == SremRequestUiState.Ready && !sliderEnabled) {
         SremRequestUiState.NotReady
@@ -396,13 +378,13 @@ private fun SremRequestPanel(
 
 private fun requestDetailText(
     state: SremRequestUiState,
-    status: BridgeStatus,
+    status: SessionRuntime,
     snapshot: IntersectionSnapshot,
     selectedPair: List<Int>?,
 ): String {
     if (selectedPair == null) return state.detail
-    val requestId = status.lastSremRequestId.takeIf { it >= 0 }?.let { "request $it" }
-    val updated = status.lastSremUpdatedAtMs.takeIf { it > 0L }?.let { "last ${formatIntersectionAge(it)}" }
+    val requestId = status.srem.requestId?.let { "request $it" }
+    val updated = status.srem.updatedAtMs.takeIf { it > 0L }?.let { "last ${formatIntersectionAge(it)}" }
     val sremDetail = listOfNotNull(requestId, updated).joinToString(" • ")
     val base = when (state) {
         SremRequestUiState.Queued,
@@ -414,7 +396,7 @@ private fun requestDetailText(
         SremRequestUiState.Rejected,
         SremRequestUiState.UnknownResponse,
         SremRequestUiState.Failed,
-        SremRequestUiState.TimedOut -> status.lastSremSummary.ifBlank { state.detail }
+        SremRequestUiState.TimedOut -> status.srem.summary.ifBlank { state.detail }
         else -> state.detail
     }
     val id = snapshot.map?.key?.let { "intersection $it" }
@@ -518,7 +500,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSremSliderIcon(
 }
 
 private fun sremUiState(
-    status: BridgeStatus,
+    status: SessionRuntime,
     snapshot: IntersectionSnapshot?,
     selectedLaneIds: List<Int>,
     spat: SpatIntersection?,
@@ -529,37 +511,33 @@ private fun sremUiState(
     }
     val map = snapshot?.map
     val matchingStatus = map != null &&
-        status.lastSremIntersectionId == map.key.id &&
-        status.lastSremInboundLaneId == selectedPair[0] &&
-        status.lastSremOutboundLaneId == selectedPair[1]
+        (status.srem.region == null || status.srem.region == map.key.region) &&
+        status.srem.intersectionId == map.key.id &&
+        status.srem.inboundLaneId == selectedPair[0] &&
+        status.srem.outboundLaneId == selectedPair[1]
     if (matchingStatus) {
-        when (status.lastSremState) {
-            CitsBridgeService.SREM_STATE_FAILED -> return SremRequestUiState.Failed
-            CitsBridgeService.SREM_STATE_REJECTED -> return SremRequestUiState.Rejected
-            CitsBridgeService.SREM_STATE_GRANTED -> {
+        when (status.srem.phase) {
+            SremPhase.Idle -> Unit
+            SremPhase.Failed -> return SremRequestUiState.Failed
+            SremPhase.Rejected -> return SremRequestUiState.Rejected
+            SremPhase.Granted -> {
                 return if (isSelectedCrossingWalkActive(map, selectedPair, spat)) {
                     SremRequestUiState.WalkActive
                 } else {
                     SremRequestUiState.Granted
                 }
             }
-            CitsBridgeService.SREM_STATE_ACKNOWLEDGED -> return SremRequestUiState.Acknowledged
-            CitsBridgeService.SREM_STATE_PROCESSING -> return SremRequestUiState.Processing
-            CitsBridgeService.SREM_STATE_WATCH_OTHER_TRAFFIC -> return SremRequestUiState.WatchOtherTraffic
-            CitsBridgeService.SREM_STATE_UNKNOWN_RESPONSE -> return SremRequestUiState.UnknownResponse
-            CitsBridgeService.SREM_STATE_QUEUED -> return SremRequestUiState.Queued
-            CitsBridgeService.SREM_STATE_TRANSMITTED -> {
-                val ageMs = System.currentTimeMillis() - status.lastSremUpdatedAtMs
-                return if (ageMs > SREM_RESPONSE_TIMEOUT_MS) {
-                    SremRequestUiState.TimedOut
-                } else {
-                    SremRequestUiState.Transmitted
-                }
-            }
+            SremPhase.Acknowledged -> return SremRequestUiState.Acknowledged
+            SremPhase.Processing -> return SremRequestUiState.Processing
+            SremPhase.WatchOtherTraffic -> return SremRequestUiState.WatchOtherTraffic
+            SremPhase.UnknownResponse -> return SremRequestUiState.UnknownResponse
+            SremPhase.Queued -> return SremRequestUiState.Queued
+            SremPhase.Transmitted -> return SremRequestUiState.Transmitted
+            SremPhase.TimedOut -> return SremRequestUiState.TimedOut
         }
     }
     if (isSelectedCrossingWalkActive(snapshot?.map, selectedPair, spat)) return SremRequestUiState.WalkActive
-    return if (status.running) SremRequestUiState.Ready else SremRequestUiState.NotReady
+    return if (status.source.connected) SremRequestUiState.Ready else SremRequestUiState.NotReady
 }
 
 private fun isSelectedCrossingWalkActive(

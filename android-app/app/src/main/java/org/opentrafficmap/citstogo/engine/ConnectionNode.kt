@@ -2,14 +2,16 @@ package org.opentrafficmap.citstogo.engine
 
 import java.io.Closeable
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.opentrafficmap.citstogo.bridge.CtgByteTransport
 import org.opentrafficmap.citstogo.protocol.*
 
 internal data class TxEnvelope(val requestId: Long, val packet: ByteArray)
+internal enum class AttemptPhase { Created, Opening, Ready, Streaming, Failed, Closed }
 
 /** One transport attempt, one CTG parser, and one ordered TX queue. Never reused after close. */
 internal class ConnectionNode(
@@ -28,47 +30,50 @@ internal class ConnectionNode(
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : Closeable {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]) + dispatcher)
-    private val closed = AtomicBoolean(false)
-    private val failed = AtomicBoolean(false)
+    private val lifecycle = MutableStateFlow(AttemptPhase.Created)
+    val phase = lifecycle.asStateFlow()
     private val transport = AtomicReference<CtgByteTransport?>()
     private val tx = Channel<TxEnvelope>(64)
-    @Volatile private var ready = false
-    val connectedTransport: CtgByteTransport? get() = transport.get().takeIf { ready && !closed.get() }
+    val connectedTransport: CtgByteTransport?
+        get() = transport.get().takeIf { phase.value == AttemptPhase.Ready || phase.value == AttemptPhase.Streaming }
 
     fun connect() {
+        if (!lifecycle.compareAndSet(AttemptPhase.Created, AttemptPhase.Opening)) return
         scope.launch {
             var candidate: CtgByteTransport? = null
             try {
                 val opened = createTransport()
                 candidate = opened
                 transport.set(opened)
-                if (closed.get()) return@launch
+                if (phase.value != AttemptPhase.Opening) return@launch
                 runInterruptible { openTransport(opened) }
-                if (closed.get()) return@launch
-                ready = true
+                if (!lifecycle.compareAndSet(AttemptPhase.Opening, AttemptPhase.Ready)) return@launch
                 onReady(this@ConnectionNode)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { fail(e) }
-            finally { if (closed.get() || !ready) runCatching { candidate?.close() } }
+            finally {
+                if (connectedTransport == null && transport.compareAndSet(candidate, null)) runCatching { candidate?.close() }
+            }
         }
     }
 
     /** Called once by the coordinator after accepting the ready event and attaching the graph. */
     fun startStreaming() {
+        if (!lifecycle.compareAndSet(AttemptPhase.Ready, AttemptPhase.Streaming)) return
         val opened = connectedTransport ?: return
         val usb = session.source == FrameSource.USB
         val parser = SerialPacketReader(
-            { packet -> if (!closed.get()) onFrame(EngineFrame(session, packet, wallMs(), FrameDirection.RECEIVED)) },
-            { if (!closed.get()) onTx(this, it) },
-            { if (!closed.get()) onProtocolError(this, it) },
-            { if (!closed.get()) onStatistics(this, it) },
+            { packet -> if (phase.value == AttemptPhase.Streaming) onFrame(EngineFrame(session, packet, wallMs(), FrameDirection.RECEIVED)) },
+            { if (phase.value == AttemptPhase.Streaming) onTx(this, it) },
+            { if (phase.value == AttemptPhase.Streaming) onProtocolError(this, it) },
+            { if (phase.value == AttemptPhase.Streaming) onStatistics(this, it) },
             diagnosticSource = if (usb) "USB" else "BLE",
         )
         scope.launch {
             val buffer = ByteArray(16 * 1024)
             var lastActivity = elapsedMs()
             try {
-                while (isActive && !closed.get()) {
+                while (isActive && phase.value == AttemptPhase.Streaming) {
                     val count = runInterruptible { opened.read(buffer, 5_000) }
                     if (count > 0) {
                         lastActivity = elapsedMs()
@@ -83,7 +88,7 @@ internal class ConnectionNode(
         scope.launch {
             try {
                 for (request in tx) {
-                    if (closed.get()) break
+                    if (phase.value != AttemptPhase.Streaming) break
                     runInterruptible { opened.writeAll(CtgFrameEncoder.txRequest(request.requestId, request.packet), if (usb) 2_000 else 5_000) }
                 }
             } catch (e: CancellationException) { throw e }
@@ -91,14 +96,15 @@ internal class ConnectionNode(
         }
     }
 
-    fun transmit(request: TxEnvelope): Boolean = !closed.get() && !failed.get() && ready && tx.trySend(request).isSuccess
+    fun transmit(request: TxEnvelope): Boolean = phase.value == AttemptPhase.Streaming && tx.trySend(request).isSuccess
     fun clearTx() { while (tx.tryReceive().isSuccess) Unit }
     private fun fail(error: Exception) {
-        if (!closed.get() && failed.compareAndSet(false, true)) onFailure(this, error)
+        if (lifecycle.compareAndSet(AttemptPhase.Opening, AttemptPhase.Failed) ||
+            lifecycle.compareAndSet(AttemptPhase.Streaming, AttemptPhase.Failed)
+        ) onFailure(this, error)
     }
     override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        ready = false
+        lifecycle.value = AttemptPhase.Closed
         tx.cancel()
         scope.cancel()
         // Interrupts alone do not release native USB or GATT reads.
