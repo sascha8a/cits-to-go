@@ -31,11 +31,8 @@ data class VehicleDimensions(
     val lengthValue: Int get() = lengthDm?.coerceIn(1, MAX_LENGTH_DM) ?: LENGTH_UNAVAILABLE
 
     /**
-     * VehicleLengthConfidenceIndication: the trailer, which says whether one is present and whether the length
-     * includes it (CDD A.91, EN 302 637-2 V1.4.1 B.35). The VehicleLength DF carries it next to VehicleLengthValue
-     * (A.131), so without a length a trailer still goes out, next to the unavailable length 1023 (A.92). Its length is
-     * then unknown, also when it is set as included in the length: trailerPresentWithUnknownLength (2). With
-     * neither a length nor a trailer, it stays unavailable (4), as CAMs without a size have sent so far.
+     * VehicleLengthConfidenceIndication (CDD A.91). Without a length, a trailer is sent as
+     * trailerPresentWithUnknownLength (2); without both, unavailable (4).
      */
     val lengthConfidenceIndication: Int get() = when {
         lengthDm != null -> trailer.code
@@ -43,7 +40,6 @@ data class VehicleDimensions(
         else -> LENGTH_CONFIDENCE_UNAVAILABLE
     }
 
-    /** Whether CAMs with this size report a trailer, which they do for every trailer. */
     val reportsTrailer: Boolean get() = trailer != Trailer.NONE
 
     /** VehicleWidth: 1..61, 62 for unavailable. */
@@ -72,16 +68,9 @@ data class VehicleDimensions(
             SremProfile.HEAVY_TRUCK,
         )
 
-        /**
-         * Whether [profile] has a trailer setting: the cyclist, the passenger car and the trucks, which pull trailers
-         * and whose icons show one (issue #27). The other profiles send no trailer.
-         */
         fun hasTrailerSetting(profile: SremProfile): Boolean = profile in TRAILER_PROFILES
 
-        /**
-         * The size that CAMs of [profile] carry: its size in [stored], else its [defaults]. A cyclist carries only its
-         * trailer, a pedestrian nothing, and a profile without a trailer setting no trailer, whatever is stored.
-         */
+        /** Stored size of [profile] or its [defaults], restricted to what the profile can send. */
         fun of(profile: SremProfile, stored: Map<SremProfile, VehicleDimensions>): VehicleDimensions {
             val dimensions = stored[profile] ?: defaults(profile)
             val trailer = if (hasTrailerSetting(profile)) dimensions.trailer else Trailer.NONE
@@ -100,14 +89,13 @@ data class VehicleDimensions(
             SremProfile.TRAM -> VehicleDimensions(340, 24, Trailer.NONE)
         }
 
-        /** Reads a settings field in metres, decimal point or comma: rounded to 0.1 m and limited; else unavailable. */
+        /** Parses metres (point or comma) to dm, rounded and clamped; null if invalid. */
         fun parseMeters(text: String, maxDm: Int): Int? = text.trim()
             .replace(',', '.')
             .toDoubleOrNull()
             ?.takeIf { it.isFinite() && it > 0.0 }
             ?.let { (it * 10).roundToInt().coerceIn(1, maxDm) }
 
-        /** The settings field of a size: metres with one decimal, empty when unavailable. */
         fun formatMeters(dm: Int?): String = dm?.let { "${it / 10}.${it % 10}" }.orEmpty()
     }
 }

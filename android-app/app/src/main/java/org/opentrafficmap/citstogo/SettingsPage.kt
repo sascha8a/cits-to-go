@@ -94,7 +94,6 @@ internal fun SettingsPage(
     var draftMaxQueueLength by rememberSaveable(state.queueLength) { mutableStateOf(state.queueLength) }
     var draftMaxQueueAgeSeconds by rememberSaveable(state.queueAgeSeconds) { mutableStateOf(state.queueAgeSeconds) }
     var draftSremProfile by rememberSaveable(state.vehicleProfile) { mutableStateOf(state.vehicleProfile) }
-    // The size fields show the stored size of the profile the carousel shows; another profile starts from its own.
     val storedDimensions = VehicleDimensions.of(draftSremProfile, state.vehicleDimensions)
     var draftLength by rememberSaveable(draftSremProfile, storedDimensions) {
         mutableStateOf(VehicleDimensions.formatMeters(storedDimensions.lengthDm))
@@ -106,7 +105,7 @@ internal fun SettingsPage(
     var draftMapStationTimeoutSeconds by rememberSaveable(state.mapStationTimeoutSeconds) {
         mutableStateOf(state.mapStationTimeoutSeconds.toString())
     }
-    // All days show as the empty field with its placeholder.
+    // "All days" is shown as an empty field.
     var draftMapHistoryDays by rememberSaveable(state.mapHistoryDays) {
         mutableStateOf(if (state.mapHistoryDays == MapHistoryDays.ALL) "" else state.mapHistoryDays.toString())
     }
@@ -565,10 +564,7 @@ private fun VehicleTypeCard(
     }
 }
 
-/**
- * Length, width and trailer of a vehicle profile, as its CAMs carry them. A profile without a trailer setting passes a
- * `null` [trailer].
- */
+/** [trailer] is null for profiles without a trailer setting. */
 @Composable
 private fun VehicleDimensionsFields(
     length: String,
@@ -609,7 +605,6 @@ private fun VehicleDimensionsFields(
     }
 }
 
-/** The trailer settings of a vehicle profile as radio buttons, those in [options]. */
 @Composable
 private fun VehicleTrailerOptions(
     trailer: VehicleDimensions.Trailer,
@@ -934,7 +929,7 @@ private fun ReceiverOnPluginCard(
                 tag = "auto_connect_switch",
             )
 
-            // Recording rides on the connection, so without it the switch would only promise an empty file.
+            // Auto-record requires auto-connect.
             SettingToggleRow(
                 icon = Icons.Rounded.Storage,
                 title = stringResource(R.string.plugin_auto_record),
@@ -1236,8 +1231,7 @@ private fun SettingToggleRow(
     tag: String? = null,
 ) {
     val context = LocalContext.current
-    // A dead row fades as a whole, the way Material fades a control: the switch alone fading left the
-    // words at full strength next to it, so only the difference between two greys said it was off limits.
+    // Fade the whole row, not just the switch.
     val contentAlpha = if (enabled) 1f else DisabledContentAlpha
 
     Row(
@@ -1389,12 +1383,8 @@ private fun TxApprovalCard(
 }
 
 /**
- * Says whether Android is allowed to optimise this app away, and opens the system list that decides it.
- *
- * The capture's partial wake lock is what keeps the receiver polled while the screen is off, and an
- * application wake lock is ignored while its uid is being optimised, so a restricted app loses the
- * link without losing the notification. Only the settings list is opened from here: the one-tap
- * request is reserved for use cases Play does not consider this one to be.
+ * Battery optimisation status. Optimised apps have their wake lock ignored, which drops the receiver
+ * link with the screen off. Opens the settings list, since Play restricts the direct request intent.
  */
 @Composable
 private fun BatteryCard(

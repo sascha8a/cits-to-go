@@ -108,7 +108,6 @@ class CitsBridgeService : Service() {
         const val EXTRA_CONNECTION_MODE = "connectionMode"
         const val EXTRA_DEVICE_NAME = "deviceName"
         const val EXTRA_PCAP_URI = "pcapUri"
-        /** Folder of a tree URI an automatic recording names its file in; blank when it records nowhere. */
         const val EXTRA_AUTO_PCAP_TREE_URI = "autoPcapTreeUri"
         const val EXTRA_INCLUDE_ROAD_SIDE_UNITS = "includeRoadSideUnits"
         const val EXTRA_CAM_ENABLED = "camEnabled"

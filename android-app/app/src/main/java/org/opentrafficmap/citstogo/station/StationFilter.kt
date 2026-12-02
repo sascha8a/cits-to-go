@@ -22,11 +22,7 @@ enum class TextMatchMode(val storageKey: String, val label: String) {
     }
 }
 
-/**
- * Rolling window a timestamp filter follows instead of hand-picked dates. It is resolved against the
- * current time on every pass, so it keeps following a live capture. [StationTableState.rows] is
- * already recomputed once a second for the "how long ago" captions.
- */
+/** Rolling time window, resolved against the current time on every evaluation. */
 enum class TimeShortcut(val storageKey: String, val label: String) {
     None("none", "All"),
     LastHour("last_hour", "Last hour"),
@@ -40,26 +36,19 @@ enum class TimeShortcut(val storageKey: String, val label: String) {
     }
 }
 
-/**
- * The active filter of one table column. Each column kind gets the editor that fits its values:
- * a text match mode, a whole-number range, a dBm range, or a date range with rolling shortcuts.
- *
- * Filters are stored in app preferences. Anything that holds no bound is [isBlank] and is dropped
- * rather than stored, and filters written by the versions that used one free-text box per column are
- * converted by [fromLegacyQuery] the first time the state is read after the upgrade.
- */
+/** Filter of one table column. Persisted in preferences; legacy free-text queries go through [fromLegacyQuery]. */
 sealed class StationFilter {
-    /** True when every row passes; such a filter is removed instead of remembered. */
+    /** True when every row passes. */
     abstract val isBlank: Boolean
 
-    /** Short description for the chip above the table, without the column title. */
+    /** Filter chip text, without the column title. */
     abstract val summary: String
 
     abstract fun matches(column: StationColumn, station: DiscoveredStation, nowMs: Long): Boolean
 
     internal abstract fun encode(into: JSONObject)
 
-    /** Contains query, start-with or exact match of the text a cell shows, ignoring case. */
+    /** Case-insensitive match against the displayed cell text. */
     data class Text(val mode: TextMatchMode = TextMatchMode.Contains, val query: String) : StationFilter() {
         override val isBlank: Boolean get() = query.isBlank()
 
@@ -81,10 +70,7 @@ sealed class StationFilter {
         }
     }
 
-    /**
-     * Range of a whole-number column: the packet counters and the RSSI readings. [missingOnly]
-     * asks for the rows that carry no value at all, which only the RSSI columns can.
-     */
+    /** [missingOnly] selects rows without a value (RSSI columns only). */
     data class NumberRange(val min: Long? = null, val max: Long? = null, val missingOnly: Boolean = false) :
         StationFilter() {
         override val isBlank: Boolean get() = !missingOnly && min == null && max == null
@@ -113,10 +99,7 @@ sealed class StationFilter {
         }
     }
 
-    /**
-     * Range of a timestamp column, either absolute dates or a rolling [shortcut] window.
-     * [missingOnly] asks for the rows that were never seen.
-     */
+    /** Absolute dates or a rolling [shortcut]. [missingOnly] selects rows never seen. */
     data class TimeRange(
         val startMs: Long? = null,
         val endMs: Long? = null,
@@ -136,7 +119,6 @@ sealed class StationFilter {
                 else -> ""
             }
 
-        /** Millisecond window this filter keeps, with rolling shortcuts resolved against [nowMs]. */
         fun window(nowMs: Long): LongRange? = when {
             missingOnly -> null
             shortcut != TimeShortcut.None -> when (shortcut) {
@@ -185,7 +167,6 @@ sealed class StationFilter {
 
         private val SUMMARY_CLOCK = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
 
-        /** Comparison grammar the free-text filter boxes used before dedicated editors existed. */
         private val LEGACY_COMPARISON = Regex("^(>=|<=|>|<|=)\\s*(-?\\d+(?:\\.\\d+)?)$")
 
         /** Reads a filter written by [encode]; null when it is unusable for [column]. */
@@ -212,11 +193,7 @@ sealed class StationFilter {
             return filter.takeIf { !it.isBlank }
         }
 
-        /**
-         * Converts a query saved by the free-text filter boxes, keeping what the new editors can
-         * express: text stays a contains match, a comparison becomes the equivalent whole-number
-         * bound, and the dash becomes the missing-value request. Anything else is dropped.
-         */
+        /** Migrates a legacy free-text query (`text`, `>= 3`, `-`) to a typed filter, or null. */
         internal fun fromLegacyQuery(column: StationColumn, query: String): StationFilter? {
             if (!column.filterable) return null
             val trimmed = query.trim()
@@ -240,8 +217,7 @@ sealed class StationFilter {
             val comparison = LEGACY_COMPARISON.matchEntire(query)
             val operator = comparison?.groupValues?.get(1) ?: "="
             val operand = (comparison?.groupValues?.get(2) ?: query).toDoubleOrNull() ?: return null
-            // The columns hold whole numbers, so a strict bound becomes the next whole number
-            // inside it and a bare number means equality: both keep exactly the rows the box found.
+            // Integer columns: strict bounds become inclusive, a bare number means equality.
             val min = when (operator) {
                 ">" -> floor(operand) + 1
                 ">=", "=" -> ceil(operand)
@@ -264,8 +240,4 @@ sealed class StationFilter {
     }
 }
 
-/**
- * End of the last day a [StationFilter.TimeRange] covers, down to the millisecond the table's
- * epoch values reach.
- */
 internal val END_OF_DAY: LocalTime = LocalTime.of(23, 59, 59, 999_000_000)

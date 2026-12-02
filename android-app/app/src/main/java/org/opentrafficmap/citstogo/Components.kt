@@ -87,26 +87,13 @@ private fun confettiColors(context: android.content.Context): List<Color> = list
     Color(ContextCompat.getColor(context, R.color.confetti_6)),
 )
 
-/** Material's own fade for content a control cannot be used with, applied to the whole row. */
+/** Material's disabled-content alpha. */
 internal const val DisabledContentAlpha = 0.38f
 
 /**
- * The switch colours of this app's cards.
- *
- * Material pairs a switch that is off but usable with a track of `surfaceContainerHighest` and a
- * handle of `outline` — in the stock scheme 3.5:1 apart, deliberately, because the handle is what
- * tells an empty switch from a dead one. This palette's `outline` is `border`, a hairline tone, so
- * the shipped default leaves handle and track 1.2:1 apart: the handle vanishes into the track and the
- * whole control reads as one grey slab, i.e. as disabled. The off states therefore take the track one
- * step down the container ramp and the handle from [R.color.switch_off_ink], back at about 3:1 — the
- * Material figure and WCAG 1.4.11's floor for a user interface component.
- *
- * The disabled states are struck from the palette's own `disabled` ink over [R.color.card], because
- * Material composites them over `colorScheme.surface` while every switch here sits on a card, and its
- * `onSurface` fade came out *darker* than an ordinary off handle — off and disabled really did read as
- * swapped. A dead switch now fades uniformly, one that is dead but on keeps a trace of the brand
- * colour, so its handle position still says something. Only `checked` while enabled is left to
- * Material, which finds the surface container roles in [CitsTheme].
+ * Switch colours for switches on cards. The default unchecked handle has too little contrast with
+ * this palette (target about 3:1, WCAG 1.4.11), and Material composites disabled states over
+ * `surface` instead of the card.
  */
 @Composable
 internal fun citsSwitchColors(context: android.content.Context): SwitchColors {
@@ -118,8 +105,6 @@ internal fun citsSwitchColors(context: android.content.Context): SwitchColors {
     return SwitchDefaults.colors(
         uncheckedTrackColor = color(R.color.surface_container_high),
         uncheckedThumbColor = offInk,
-        // Material rings the empty track in the handle's own tone; half that is enough here and keeps
-        // the control light, since the handle now carries the contrast on its own.
         uncheckedBorderColor = offInk.copy(alpha = 0.55f).compositeOver(card),
         disabledCheckedTrackColor = color(R.color.primary).copy(alpha = 0.20f).compositeOver(card),
         disabledCheckedThumbColor = fadedHandle,

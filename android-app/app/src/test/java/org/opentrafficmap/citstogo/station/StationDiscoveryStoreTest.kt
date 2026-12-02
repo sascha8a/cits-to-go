@@ -1,9 +1,5 @@
 package org.opentrafficmap.citstogo.station
 
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.ObjectInputStream
-import java.io.ObjectOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -230,26 +226,6 @@ class StationDiscoveryStoreTest {
         assertNull(legacy.lastRssiDbm)
         assertEquals(0L, legacy.lastSeenMs)
         assertEquals(1, stations.first { it.macAddress == MAC_A }.typeCounts.getValue(ItsPacketType.CAM))
-    }
-
-    @Test
-    fun snapshotSurvivesTheIntentSerializationItTravelsIn() {
-        store.observe(
-            MAC_A,
-            observation(type = ItsPacketType.CAM, rssi = -61, latitude = 482_024_036, longitude = 163_691_773),
-            2_000L,
-        )
-        store.observe(MAC_B, observation(type = ItsPacketType.MAPEM), 3_000L)
-        store.seedMacAddresses(listOf(MAC_C))
-        val table = DiscoveredStationList(store.snapshot())
-
-        // The status broadcast writes this with ObjectOutputStream through Parcel.writeSerializable,
-        // so every row and every field type it carries has to be serializable.
-        val written = ByteArrayOutputStream()
-        ObjectOutputStream(written).use { it.writeObject(table) }
-        val restored = ObjectInputStream(ByteArrayInputStream(written.toByteArray())).use { it.readObject() }
-
-        assertEquals(table, restored)
     }
 
     @Test

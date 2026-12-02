@@ -12,13 +12,7 @@ import android.graphics.Typeface
 import kotlin.math.roundToInt
 import org.maplibre.android.maps.Style
 
-/**
- * The marker icons of the live map, drawn for the screen density. Stations are circles with a pictogram, coloured by
- * [StationIconGroup], with a pointer along their heading and, for vehicles with a trailer, a trailer opposite it; all
- * have a grey variant for stale markers. DENMs are orange circles with the abbreviation of their [DenmIconGroup], red
- * for an alert. Road side units from history are a traffic light or a mast with radio waves. The white outlines keep
- * them readable on light and dark map styles. The own vehicle can pull a trailer in the colours of its icon.
- */
+/** Live map marker bitmaps, drawn at runtime for the screen density. */
 object MapIcons {
     const val STALE_SUFFIX = "-stale"
     const val POINTER_SUFFIX = "-pointer"
@@ -84,11 +78,7 @@ object MapIcons {
         StationIconGroup.Unknown -> 0xFFDB2777
     }.toInt()
 
-    /**
-     * Draws the icons with [dp] pixels per dp. It is not called `density`: inside the drawing blocks, whose receiver is
-     * a [Canvas], that name would be [Canvas.getDensity], the screen dpi, and every size would come out about 160 times
-     * too large.
-     */
+    /** [dp] is pixels per dp; not named `density`, which would resolve to [Canvas.getDensity] inside the draw blocks. */
     private class Painter(private val dp: Float, private val densityDpi: Int) {
         private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE

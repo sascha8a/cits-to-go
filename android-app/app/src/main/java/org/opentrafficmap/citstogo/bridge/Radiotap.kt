@@ -1,55 +1,32 @@
 package org.opentrafficmap.citstogo.bridge
 
-/**
- * What a receiver reported about the radio conditions one frame was captured under. Both values are
- * null when the capture did not record them, which is how a plain IEEE 802.11 PCAP arrives and how a
- * firmware frame with nothing to report is written.
- */
+/** Per-frame radio metadata; null when not measured. */
 data class RadioInformation(
     val rssiDbm: Int? = null,
     val frequencyMhz: Int? = null,
 )
 
-/** A captured record separated into its radio information and the offset its frame begins at. */
 data class RadioHeader(val information: RadioInformation, val frameOffset: Int)
 
 /**
- * Radiotap, the radio-metadata header defined for PCAP link type 127 ("IEEE 802.11 radio").
- *
- * A header is a fixed part (version, padding, header length, present bitmap) followed by exactly the
- * fields the bitmap selects, in ascending field order, each aligned to a multiple of its own width.
- * Radiotap is little-endian by definition, whatever byte order the surrounding PCAP file uses.
- *
- * Only the fields this app's receiver actually reports are written; a value the firmware did not
- * report is left out of the bitmap rather than written as zero, so a reader cannot mistake "unknown"
- * for "measured as zero". When reading, fields this reader does not know are stepped over, and a
- * field newer than [KNOWN_FIELDS] ends the walk: the frame behind the header is still found, because
- * the header length says where it begins, and every field this app reads is numbered low enough to
- * have been visited before the walk stops.
+ * Radiotap header (PCAP link type 127), always little-endian. Unknown values are omitted from the
+ * present bitmap rather than written as zero. The reader stops at the first field beyond
+ * [KNOWN_FIELDS]; the frame offset comes from the header length.
  */
 object Radiotap {
-    /** PCAP link type of an IEEE 802.11 frame preceded by a radiotap header. */
     const val LINK_TYPE = 127
 
-    /** Version this writer emits and the only version this reader accepts. */
     private const val VERSION = 0
 
-    /** Length of the fixed part: version, padding, header length and one present bitmap word. */
+    /** version, pad, length, first present word */
     private const val FIXED_PART_BYTES = 8
 
-    /** Bit 31 of a bitmap word announces another bitmap word directly behind it. */
     private const val EXTENSION_BIT = 1 shl 31
 
     private const val FIELD_CHANNEL = 3
     private const val FIELD_DBM_ANTSIGNAL = 5
 
-    /**
-     * Size and alignment of every field numbered up to transmit flags, as radiotap defines them,
-     * starting at the timestamp field 0: timestamp, flags, rate, channel, FHSS, signal dBm, noise
-     * dBm, lock quality, TX attenuation, TX attenuation dB, TX power dBm, antenna, signal dB, noise
-     * dB, receive flags, transmit flags. The channel field is four bytes wide but only two-byte
-     * aligned, being a frequency followed by flags, which is why alignment is not always the size.
-     */
+    /** Size and alignment of fields 0 (TSFT) through 15 (TX flags), per the radiotap spec. */
     private val KNOWN_FIELDS = listOf(
         8 to 8, // timestamp in microseconds
         1 to 1, // flags
@@ -69,18 +46,12 @@ object Radiotap {
         2 to 2, // transmit flags
     )
 
-    /** Channel flags for OFDM in the 5 GHz band, which is where ITS-G5 and ITS-G5B transmit. */
+    /** OFDM | 5 GHz */
     private const val CHANNEL_FLAGS_OFDM_5GHZ = 0x0040 or 0x0100
 
-    /** A header carrying nothing at all, for a frame whose radio conditions were never known. */
     val EMPTY_HEADER: ByteArray = header(RadioInformation())
 
-    /**
-     * Radiotap header describing [information], omitting every value it does not carry. A frequency
-     * outside the range a channel field can hold, or a signal level outside one signed byte, is
-     * omitted rather than clipped, so the frame is never labelled with a number the receiver did not
-     * report.
-     */
+    /** Out-of-range values are omitted, not clipped. */
     fun header(information: RadioInformation): ByteArray {
         val frequency = information.frequencyMhz?.takeIf { it in 1..0xffff }
         val signal = information.rssiDbm?.takeIf { it in Byte.MIN_VALUE..Byte.MAX_VALUE }
@@ -104,13 +75,7 @@ object Radiotap {
         return header
     }
 
-    /**
-     * Splits one captured [record] into the radio conditions it records and where its IEEE 802.11
-     * frame begins.
-     *
-     * @throws IllegalArgumentException when the record does not hold a radiotap header this reader
-     *   understands, which means the file is not what its link type claimed.
-     */
+    /** @throws IllegalArgumentException if [record] has no valid radiotap header. */
     fun split(record: ByteArray): RadioHeader {
         require(record.size > FIXED_PART_BYTES) { "Radiotap header is truncated" }
         val version = record[0].toInt() and 0xff
@@ -129,10 +94,6 @@ object Radiotap {
         )
     }
 
-    /**
-     * Offset of every radiotap field [record] carries, walking the fields in the order the bitmap
-     * declares them and stopping at the first field this reader does not know.
-     */
     private fun fieldOffsets(record: ByteArray, headerLength: Int): Map<Int, Int> {
         val words = mutableListOf<Int>()
         var wordOffset = 4
@@ -148,7 +109,7 @@ object Radiotap {
         for (wordIndex in words.indices) {
             val word = words[wordIndex]
             for (bit in 0 until 32) {
-                // Bit 31 only means "another bitmap word follows" in the words that are not the last.
+                // Bit 31 is the extension bit in all but the last word.
                 if (bit == 31 && wordIndex < words.size - 1) continue
                 if (word and (1 shl bit) == 0) continue
                 val index = wordIndex * 32 + bit
@@ -164,7 +125,6 @@ object Radiotap {
         return fields
     }
 
-    /** Radiotap is defined little-endian, independent of the byte order of the PCAP holding it. */
     private fun u16(bytes: ByteArray, offset: Int): Int =
         (bytes[offset].toInt() and 0xff) or ((bytes[offset + 1].toInt() and 0xff) shl 8)
 

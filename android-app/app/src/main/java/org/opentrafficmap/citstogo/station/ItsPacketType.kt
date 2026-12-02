@@ -1,10 +1,6 @@
 package org.opentrafficmap.citstogo.station
 
-/**
- * The ITS message types this app recognises strongly enough to count them per station. The
- * identifiers are the `messageId` values of the ITS PDU header decoded by
- * [org.opentrafficmap.citstogo.intersection.ItsFrameExtractor].
- */
+/** ITS message types counted per station, by ITS PDU header `messageId`. */
 enum class ItsPacketType(val messageId: Int, val label: String) {
     DENM(1, "DENM"),
     CAM(2, "CAM"),

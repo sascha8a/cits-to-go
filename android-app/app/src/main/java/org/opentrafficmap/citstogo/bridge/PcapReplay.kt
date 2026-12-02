@@ -7,16 +7,11 @@ data class PcapFrame(
     val timestampUs: Long,
     val originalLength: Int,
     val payload: ByteArray,
-    /** Signal strength of the original reception, absent in a plain IEEE 802.11 capture. */
     val rssiDbm: Int? = null,
-    /** Channel centre frequency it was received on, in MHz. */
     val frequencyMhz: Int? = null,
 )
 
-/**
- * Reads a classic PCAP stream of IEEE 802.11 frames, with or without the radiotap radio metadata that
- * link type 127 carries, so both this app's own recordings and captures made in monitor mode replay.
- */
+/** Reads classic PCAP with IEEE 802.11 frames, with (link type 127) or without radiotap headers. */
 class PcapReader(private val input: InputStream) {
     private val littleEndian: Boolean
     private val nanosecondResolution: Boolean
@@ -65,8 +60,6 @@ class PcapReader(private val input: InputStream) {
         val subsecondUs = if (nanosecondResolution) fraction / 1_000L else fraction
         require(subsecondUs < 1_000_000L) { "Invalid PCAP packet timestamp" }
         val record = readBytes(capturedLength.toInt(), allowEof = false)!!
-        // The lengths in the record cover the radio header, so the frame itself is what is left of
-        // the record once that header is accounted for.
         val radio = if (hasRadioHeader) Radiotap.split(record) else null
         val payload = if (radio == null) record else record.copyOfRange(radio.frameOffset, record.size)
         return PcapFrame(

@@ -1,18 +1,14 @@
 package org.opentrafficmap.citstogo.intersection
 
-/**
- * The source of a GeoNetworking packet: the GN_ADDR and position of its Source Position Vector. Routers forward that
- * vector unchanged (EN 302 636-4-1), so in a [forwarded] packet they belong to the station that created the packet,
- * not to the radio that transmitted the frame.
- */
+/** Source Position Vector of a GN packet. Forwarders keep it unchanged (EN 302 636-4-1), so it names the originator. */
 data class GeoNetworkingSource(
-    /** The ITS station type in the GN_ADDR; 15 is a road side unit. */
+    /** 15 is a road side unit. */
     val stationType: Int,
-    /** The MID of the GN_ADDR, the link-layer address of the source, as `aa:bb:cc:dd:ee:ff`. */
+    /** GN_ADDR MID as `aa:bb:cc:dd:ee:ff`. */
     val address: String,
     val latitude: Int?,
     val longitude: Int?,
-    /** The remaining hop limit of the Basic Header is below the maximum hop limit the source set. */
+    /** Remaining hop limit is below the maximum hop limit. */
     val forwarded: Boolean,
 )
 
@@ -27,36 +23,19 @@ internal sealed interface GeoNetworkingParseResult {
     data class Success(val payload: GeoNetworkingTransportPayload) : GeoNetworkingParseResult
     data object NotGeoNetworking : GeoNetworkingParseResult
 
-    /**
-     * The GeoNetworking Basic Header carries a next-header value outside the encodings this app
-     * understands (anything other than Common Header `1` or Secured Packet `2`). This is a protocol
-     * classification, never a decode error.
-     */
+    /** Basic Header next-header is neither Common Header (1) nor Secured Packet (2). */
     data class Unsupported(val reason: String, val nextHeader: Int) : GeoNetworkingParseResult
 
-    /**
-     * A recognised GeoNetworking envelope (Common Header or Secured Packet) whose contents could not
-     * be decoded. Kept distinct from [Unsupported] so the Debug screen never reports a valid
-     * `NH = 2` secured packet as an unsupported protocol value.
-     */
+    /** Recognised envelope whose contents could not be decoded. */
     data class Malformed(val reason: String, val secured: Boolean) : GeoNetworkingParseResult
 
-    /** A beacon, which only announces its source and carries no payload. */
     data class Beacon(val source: GeoNetworkingSource, val secured: Boolean) : GeoNetworkingParseResult
 }
 
 /**
- * Parses the GeoNetworking envelope around BTP-B payloads, and beacons.
- *
- * GeoNetworking security wraps the Common Header + Extended Header + payload
- * between the Basic Header and a security trailer. ETSI TS 103 097 signed
- * packets carry them as IEEE 1609.2 `unsecuredData` inside `signedData`, so
- * the Common Header is located directly behind that prefix and its OER length,
- * and nothing else in such a frame is considered. Only an envelope without that
- * prefix falls back to locating the encapsulated Common Header using strict
- * GeoNetworking/BTP structural checks and the Common Header payload length.
- * This keeps security trailers out of upper-layer ASN.1 decoders and works for
- * both secured and unsecured packets.
+ * Parses the GeoNetworking envelope around BTP-B payloads, and beacons. For TS 103 097 signed packets
+ * the Common Header follows the fixed `signedData.unsecuredData` prefix; other secured envelopes fall
+ * back to a bounded structural scan.
  */
 internal object GeoNetworkingFrameParser {
     private val SNAP_GEONETWORKING = byteArrayOf(

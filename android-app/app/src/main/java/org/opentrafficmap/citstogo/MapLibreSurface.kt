@@ -211,8 +211,7 @@ internal fun MapLibreSurface(
     }
     LaunchedEffect(styleFailed, locationShown) { onStatusChange(MapSurfaceStatus(styleFailed, locationShown)) }
 
-    // Only a new fix, style or profile may pass the position on again: MapLibre takes it as a fresh fix and would end
-    // the stale state of a lost one.
+    // MapLibre treats every forced location as a fresh fix, so only re-send on a real change.
     LaunchedEffect(style, currentPosition, ownVehicleProfile) {
         val loadedMap = map ?: return@LaunchedEffect
         val loadedStyle = style ?: return@LaunchedEffect
@@ -310,9 +309,8 @@ private fun MapViewLifecycle(mapView: MapView) {
 }
 
 /**
- * Shows [position] as the own location, with an arrow while moving, or with the upright icon of [vehicleProfile]
- * while CAMs go out with it. MapLibre's own location engine stays off.
- * Returns false without location permission; the activity asks for it when the page opens.
+ * Shows [position] as a dot (with an arrow while moving) or as the [vehicleProfile] icon while CAMs are
+ * sent. Returns false without location permission.
  */
 private fun LocationComponent.showPosition(
     context: Context,
@@ -346,10 +344,6 @@ private fun LocationComponent.showPosition(
     return true
 }
 
-/**
- * MapLibre's blue dot, or the icon of [vehicleProfile] at about the size of a station marker. A position that has
- * gone stale keeps MapLibre's grey dot, so that a lost fix still shows.
- */
 private fun ownPositionOptions(context: Context, vehicleProfile: SremProfile?): LocationComponentOptions {
     val builder = LocationComponentOptions.builder(context)
     vehicleProfile?.iconRes()?.let { icon ->
@@ -363,7 +357,6 @@ private fun ownPositionOptions(context: Context, vehicleProfile: SremProfile?): 
     return builder.build()
 }
 
-/** The scale MapLibre gives the own vehicle icon at each zoom level, from its [ownPositionOptions]. */
 private fun MapLibreMap.ownVehicleScale(): Expression = interpolate(
     linear(),
     zoom(),

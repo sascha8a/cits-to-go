@@ -110,13 +110,10 @@ internal class CamController(
         }
     }
 
-    /**
-     * How long the broadcaster sleeps next. A fixed 100 ms look would cap it at 10 CAMs per second
-     * whatever the interval asks for, so it follows the interval down into the stress-test range.
-     */
+    /** Scheduler tick; scales with the interval so stress-test rates above 10 Hz are reachable. */
     private val camTriggerCheckMs: Long get() = CamInterval.triggerCheckMs(camIntervalMs)
 
-    /** A running broadcast must return to the standard range even when no Activity is observing it. */
+    /** Clamps the interval back into the standard range when the debug menu is disabled. */
     private fun restoreStandardInterval() {
         handler.post {
             if (closed) return@post
@@ -130,10 +127,8 @@ internal class CamController(
     }
 
     /**
-     * Applies the CAM privacy mode: while randomization is enabled the station periodically
-     * switches to a fresh MAC address, station ID, and randomized transmit sequence counters so
-     * receivers cannot correlate successive CAMs into one tracked vehicle trail. The first CAM
-     * after enabling already uses a rotated identity so the stored identity is never transmitted.
+     * Privacy mode: periodically rotates MAC address, station ID and sequence counters. The first CAM
+     * after enabling already uses a rotated identity, so the stored one is never sent.
      */
     private fun rotateCamIdentityIfDue(nowElapsedMs: Long) {
         if (!camMacRandomizationEnabled) return
@@ -183,8 +178,7 @@ internal class CamController(
             return
         }
         camStationType = if (stationType in StationType.selectable) stationType else StationType.PEDESTRIAN
-        // The debug menu is the only way into the sub-standard range, and it is checked here rather
-        // than trusted from the page: a stored or forged intent must not broadcast 1000 CAMs per second.
+        // Re-check the debug menu here; the sub-standard range must not be reachable via a stale intent.
         camIntervalMs = CamInterval.clamp(requestedIntervalMs, settings.debugMenuEnabled)
         camMacRandomizationEnabled = randomizeIdentity
         camRandomizationIntervalMs = CamSettings.clampRandomizationInterval(requestedRandomizationIntervalMs)

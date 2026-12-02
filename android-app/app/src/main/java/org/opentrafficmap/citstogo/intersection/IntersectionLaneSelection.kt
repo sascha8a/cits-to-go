@@ -2,11 +2,7 @@ package org.opentrafficmap.citstogo.intersection
 
 import org.opentrafficmap.citstogo.srem.SremProfile
 
-/**
- * A decoded MAPEM lane is selectable for a signal request only when its lane type matches the
- * vehicle type configured in Settings. Incompatible lanes stay visible for orientation but never
- * enter the SREM lane-selection state.
- */
+/** Whether a lane of this type can be selected for an SREM by [profile]. */
 internal fun LaneType.isSelectableFor(profile: SremProfile): Boolean = when (profile) {
     SremProfile.PEDESTRIAN -> this == LaneType.Crosswalk || this == LaneType.Sidewalk
     SremProfile.BICYCLE -> this == LaneType.Bike
@@ -32,14 +28,8 @@ internal fun intersectionLaneSelectionAlpha(
 }
 
 /**
- * Decides whether the topology connector between two MAPEM lanes is drawn.
- *
- * MAPEM lane geometry and lane topology are independent: two lanes can be joined by a `connectsTo`
- * relationship even when their polylines stop short of each other and even when the intersection has
- * no matching SPATEM (so the connection is not signalized). Rendering only signalized movements left
- * intersections such as Wiedner Hauptstraße – Resselgasse looking disconnected, so every resolvable
- * MAPEM connection is drawn; signalization and the current selection only change how strongly a
- * connector is emphasized, never whether the lanes are joined.
+ * Every resolvable MAPEM `connectsTo` is drawn, including unsignalized ones; signalization and
+ * selection only affect emphasis.
  */
 internal fun intersectionConnectionVisible(
     laneId: Int,
@@ -63,12 +53,7 @@ internal fun connectedSremLaneIds(map: MapIntersection, laneId: Int): Set<Int> {
         .toSet()
 }
 
-/**
- * Lanes reachable from [laneId] through MAPEM connectivity that are also compatible with the given
- * vehicle type. Used to constrain both the second lane tap and the rendered connection tap targets
- * so a mixed-mode request (for example a pedestrian inbound lane with a tram outbound lane) cannot
- * be assembled.
- */
+/** Lanes connected to [laneId] that are also selectable for [profile]; prevents mixed-mode requests. */
 internal fun connectedSremLaneIds(
     map: MapIntersection,
     laneId: Int,

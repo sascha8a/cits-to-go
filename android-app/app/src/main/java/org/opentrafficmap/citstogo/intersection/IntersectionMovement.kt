@@ -2,27 +2,16 @@ package org.opentrafficmap.citstogo.intersection
 
 import org.opentrafficmap.citstogo.srem.SremProfile
 
-/**
- * The single canonical result of completing a movement in the intersection view.
- *
- * It can be produced through either supported interaction path — selecting the inbound lane then the
- * outbound lane, or selecting the inbound lane then one of its rendered MAPEM connections. Both paths
- * resolve to the same object, so the SREM builder never needs to know how the user made the choice.
- */
+/** A selected inbound/outbound lane pair, whether picked by tapping two lanes or a connection. */
 internal data class SelectedMovement(
     val inboundLaneId: Int,
     val connectionId: Int?,
     val outboundLaneId: Int,
 ) {
-    /** Ordered `[inbound, outbound]` lane pair consumed by the existing SREM request/status path. */
     val lanePair: List<Int> get() = listOf(inboundLaneId, outboundLaneId)
 }
 
-/**
- * Resolves a movement from two tapped lanes, honouring vehicle-type compatibility. The MAPEM
- * connectivity decides which lane is the inbound one: the lane whose `connectsTo` references the
- * other. Returns null when either lane is incompatible or the two lanes do not actually connect.
- */
+/** The inbound lane is the one whose `connectsTo` references the other. Null if incompatible or unconnected. */
 internal fun movementByLanePair(
     map: MapIntersection,
     profile: SremProfile,
@@ -48,12 +37,7 @@ internal fun movementByLanePair(
     }
 }
 
-/**
- * Resolves a movement from tapping a specific connection that leaves [inboundLaneId]. The connection
- * must be a local (same-intersection) reference whose destination lane exists and whose both endpoints
- * are compatible with the vehicle type. Unresolved or incompatible references return null so they stay
- * non-selectable.
- */
+/** Null unless the connection is local, its destination exists, and both lanes are compatible. */
 internal fun movementByConnection(
     map: MapIntersection,
     profile: SremProfile,
@@ -68,11 +52,6 @@ internal fun movementByConnection(
     return SelectedMovement(inbound.id, connection.connectionId, outbound.id)
 }
 
-/**
- * Movements reachable by tapping a rendered connection leaving the selected inbound lane. Each entry is
- * selectable only when it originates from [inboundLaneId], is compatible with the vehicle type, and its
- * destination lane resolves — matching [movementByLanePair] so both interaction paths agree.
- */
 internal fun outgoingConnectionMovements(
     map: MapIntersection,
     profile: SremProfile,
@@ -86,15 +65,8 @@ internal fun outgoingConnectionMovements(
 }
 
 /**
- * Movements reachable by tapping a rendered connection incident to [selectedLaneId], in either
- * direction. A MAPEM `connectsTo` is directional, but the renderer highlights every connector that
- * touches the selected lane, so the connection tap path must accept both:
- *  - the selected lane is the inbound (its own outgoing connections), and
- *  - the selected lane is the outbound (some other compatible lane's connection into it).
- *
- * Each result is the canonical `[inbound, outbound]` movement, matching [movementByLanePair] so both
- * interaction paths agree regardless of which lane the user tapped first. Incompatible or unresolved
- * references are excluded.
+ * Movements through connections touching [selectedLaneId] in either direction, since the renderer
+ * highlights both incoming and outgoing connectors.
  */
 internal fun incidentConnectionMovements(
     map: MapIntersection,
@@ -120,11 +92,7 @@ internal fun incidentConnectionMovements(
     return byPair.values.toList()
 }
 
-/**
- * Advances the lane-selection state for a tap on [tappedLaneId]. Taps on lanes incompatible with the
- * vehicle type are ignored, so they can never alter the pending SREM selection. Completing a second,
- * connected, compatible lane yields the canonical inbound-first lane pair.
- */
+/** Lane-selection state machine; taps on incompatible lanes are ignored. */
 internal fun nextSremSelection(
     map: MapIntersection,
     profile: SremProfile,
@@ -143,20 +111,12 @@ internal fun nextSremSelection(
     return listOf(tapped.id)
 }
 
-/**
- * A tappable MAPEM connection expressed in screen space, ready for hit-testing after selection has
- * started. [polyline] samples the same Bézier geometry the renderer draws for the connection.
- */
+/** A connection in screen space for hit-testing; [polyline] samples the rendered Bézier. */
 internal data class ConnectionTapTarget(
     val movement: SelectedMovement,
     val polyline: List<Float2>,
 )
 
-/**
- * Selects the connection whose rendered geometry is nearest to [tap], within [slopPx]. Used to resolve
- * the inbound-lane → connection interaction path, and to break ties between overlapping connection hit
- * areas by choosing the nearest rendered segment.
- */
 internal fun nearestConnectionTarget(
     targets: List<ConnectionTapTarget>,
     tap: Float2,

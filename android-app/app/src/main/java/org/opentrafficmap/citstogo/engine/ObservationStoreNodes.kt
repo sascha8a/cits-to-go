@@ -5,8 +5,7 @@ import org.opentrafficmap.citstogo.station.StationDiscoveryStore
 import org.opentrafficmap.citstogo.livemap.LiveMapStore
 import org.opentrafficmap.citstogo.intersection.IntersectionStateStore
 
-/** Feature nodes receive one typed observation, not the radio's byte stream. The coordinator
- * serializes their updates and snapshot reads; none depends on the Activity or on another store. */
+/** Feature stores fed with typed observations. All calls happen on the coordinator thread. */
 internal class StationStoreNode(private val store: StationDiscoveryStore = StationDiscoveryStore()) {
     val generation get() = store.generation
     fun accept(observation: DecodedObservation) {

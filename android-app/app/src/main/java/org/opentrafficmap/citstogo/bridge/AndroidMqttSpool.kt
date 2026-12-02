@@ -4,7 +4,6 @@ import android.content.Context
 import java.io.File
 import java.io.IOException
 
-/** Keep the existing on-disk format and preferences while the spool itself stays JVM-only. */
 internal fun openAndroidMqttSpool(context: Context): MqttSpool {
     val preferences = context.getSharedPreferences("mqtt_spool", Context.MODE_PRIVATE)
     return MqttSpool(File(context.filesDir, "mqtt-packet-spool.bin"), object : SpoolOffsets {

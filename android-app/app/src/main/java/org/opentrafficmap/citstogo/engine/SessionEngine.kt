@@ -73,16 +73,15 @@ internal class SessionEngine(
     private var forwarding = ForwardingPolicy.Disabled
     private var mqtt = MqttSettings()
     private var selectedDeviceName: String? = null
-    /** Device the service has already shown the USB permission prompt for in this connection. */
+    /** Device already prompted for USB permission in this connection. */
     private var permissionRequestedDeviceName: String? = null
-    /** Whether the running connection came from a plug-in rather than from the Start button. */
+    /** True when the connection was started by a USB plug-in rather than the Start button. */
     private val autoStartedConnection get() = sources.live?.intent?.automatic == true
-    /** Ends an automatic capture whose receiver went away for good. See [scheduleAutoUnplugStop]. */
+    /** See [scheduleAutoUnplugStop]. */
     private val autoUnplugStop = Runnable {
         if (sources.state.value.shouldStopAfterUnplug) stopEverything(AutoRecording.UNPLUGGED_NOTICE)
     }
     private var lastPacketStatusElapsedMs = 0L
-    /** When the last "TX queue is full" status went out; see [TX_QUEUE_FULL_STATUS_INTERVAL_MS]. */
     private var lastTxQueueFullStatusElapsedMs = 0L
     private var nextTxRequestId = 1L
     private val srem: SremController = SremController(
@@ -253,23 +252,12 @@ internal class SessionEngine(
     }
 
     /**
-     * Ends the capture when the user throws the app away.
-     *
-     * The manifest declares `stopWithTask`, and on a stock platform that is what handles a swipe out
-     * of recents: the framework stops the service and `onDestroy` does the teardown. Stock AOSP does
-     * not deliver this callback once the flag is set — `cleanUpServices` either stops the service or
-     * sends `onTaskRemoved`, never both. It is kept because a task removed behind a customised
-     * launcher or vendor firmware is precisely the case where the flag is the one thing that silently
-     * stops being honoured, and this costs nothing to have.
+     * Stops everything when the app is swiped from recents. With `stopWithTask` stock Android never
+     * calls this, but some vendor builds ignore the flag.
      */
     fun taskRemoved() { if (!destroyed) stopEverything() }
 
-    /**
-     * Starts the capture a plug-in asked for. The service, not the activity, decides: it is the only
-     * one that still knows a running capture or a replay when the activity was just created and its
-     * status is still the default. A start that would disturb either is reported and dropped, leaving
-     * what already runs untouched.
-     */
+    /** Starts a plug-in capture unless a capture or replay is already running. */
     private fun autoStartBridge(command: SessionCommand.Start) {
         if (connectionWanted || replayWanted) {
             publishStatus(AutoRecording.BUSY_NOTICE)
@@ -337,11 +325,7 @@ internal class SessionEngine(
         permissionRequestedDeviceName = null
         mqtt = settings.mqtt()
         applyMqttEnablement()
-        // The foreground claim belongs to the work, not to the moment the service object happened to
-        // be created. Teardown now drops it explicitly, so a start that arrives while an earlier stop
-        // is still being torn down would otherwise run a capture with no notification and none of the
-        // priority one.
-        // An unplugged USB receiver has no connectedDevice foreground prerequisite yet.
+        // Re-claim foreground: a start can arrive while a previous stop is still tearing down.
         reconcileHost()
         repository.takeArmedRecording()?.let(::startPcap)
         ensureMaintenanceRunning()
@@ -365,10 +349,7 @@ internal class SessionEngine(
         )
     }
 
-    /**
-     * Reconciles the live MQTT connection with the settings. Called when the bridge starts and
-     * whenever the setting changes so the toggle takes effect without restarting the capture.
-     */
+    /** Applies the MQTT setting to the running session without restarting the capture. */
     private fun applyMqttEnablement() {
         configurePublisher(if (mqttForwardingEnabled(mqtt.enabled, mqtt.brokerUri)) ForwardingPolicy.Live else ForwardingPolicy.Disabled)
     }
@@ -405,16 +386,8 @@ internal class SessionEngine(
     }
 
     /**
-     * Gives a capture that is waiting on the user another chance, and tells the interface what is
-     * actually happening.
-     *
-     * The USB grant is asked for once per connection, because the reconnect poll must not nag, and a
-     * prompt raised while the app is in the background cannot be shown at all. A receiver that
-     * re-enumerated while the phone slept therefore sits at `USB permission required` with nothing
-     * left to try, which reads as a dead connection whose only escape is stopping and starting it.
-     * The activity sends this as soon as it is looked at again: the prompt is allowed now, the port is
-     * reopened without waiting for the next poll, and the status reply replaces whatever the interface
-     * remembered from before the screen went off.
+     * Called when the Activity resumes. The USB prompt is shown once per connection and cannot appear
+     * while backgrounded, so allow it again and reconnect immediately.
      */
     private fun resumeInterruptedConnection() {
         permissionRequestedDeviceName = null
@@ -441,13 +414,7 @@ internal class SessionEngine(
         startConnectionNode(FrameSource.USB, transports.usbOpening(device))
     }
 
-    /**
-     * Prompts for USB permission from the service so a capture that was started before the grant
-     * exists (for example right after plugging in, while the phone is still enumerating) recovers
-     * on its own once the user taps Allow. The prompt is shown once per device connection; after a
-     * denial the reconnect poll keeps waiting instead of nagging, and an explicit Start press or a
-     * fresh attach allows a new prompt again.
-     */
+    /** Prompts at most once per device and connection, so the reconnect poll does not nag. */
     private fun requestUsbPermission(device: UsbReceiverDevice) {
         if (permissionRequestedDeviceName == device.name) return
         permissionRequestedDeviceName = device.name
@@ -671,11 +638,7 @@ internal class SessionEngine(
             pendingTx.remove(requestId)
             txFailed += 1
             lastError = "Android TX queue is full"
-            // Whatever filled the queue, a refusal repeats itself at most once a second from here. A
-            // CAM stress interval asks for far more transmits than the radio takes, and each refusal
-            // used to answer with its own status broadcast — a thousand a second, each rebuilding and
-            // logging the whole status, drowning the very screen it is meant to inform. The count and
-            // lastError still say it every time, the broadcast only once a second.
+            // Rate-limit the status message: a CAM stress interval can overflow the queue 1000x/s.
             val nowElapsedMs = SystemClock.elapsedRealtime()
             if (nowElapsedMs - lastTxQueueFullStatusElapsedMs >= TX_QUEUE_FULL_STATUS_INTERVAL_MS) {
                 lastTxQueueFullStatusElapsedMs = nowElapsedMs
@@ -735,7 +698,7 @@ internal class SessionEngine(
         return true
     }
 
-    /** The map refreshes once per second, so status updates in between leave its snapshot out. */
+    /** Throttles live map snapshots to [LIVE_MAP_SNAPSHOT_INTERVAL_MS]. */
     private fun liveMapSnapshotDue(): Boolean {
         val now = SystemClock.elapsedRealtime()
         if (lastLiveMapSnapshotElapsedMs != 0L && now - lastLiveMapSnapshotElapsedMs < LIVE_MAP_SNAPSHOT_INTERVAL_MS) {
@@ -745,12 +708,7 @@ internal class SessionEngine(
         return true
     }
 
-    /**
-     * Names a file in the folder chosen on the Settings page and records into it. The document is created
-     * here and not in the activity, so a plug-in that the service refuses leaves no empty file behind.
-     * The storage provider asks for a MIME type it knows; the PCAP one is tried first, and a provider
-     * that turns it down gets the unspecific one, which every provider accepts.
-     */
+    /** Creates a recording in the auto-PCAP folder. Created here so a refused plug-in leaves no empty file. */
     private fun startAutoPcap(treeUriString: String) {
         val fileName = AutoRecording.fileName(System.currentTimeMillis())
         stopPcap(log = false)
@@ -843,12 +801,8 @@ internal class SessionEngine(
     }
 
     /**
-     * Puts an automatic capture on a clock once its receiver has been pulled out. Such a capture belongs
-     * to that receiver: with it gone there is nothing left to record, and a foreground service waiting
-     * forever for a device the user took along keeps the phone awake and drains its battery. A
-     * connection started by hand keeps retrying as it always did — the user who pressed Start knows it
-     * is meant to come back. The grace period covers a firmware reset or a cable that re-enumerates,
-     * which would otherwise end a recording that was going well.
+     * Stops a plug-in capture after its receiver stays unplugged for [AUTO_UNPLUG_STOP_MS]. The grace
+     * period covers firmware resets and re-enumeration. Manually started captures keep retrying.
      */
     private fun scheduleAutoUnplugStop() {
         if (!autoStartedConnection) return
@@ -902,10 +856,7 @@ internal class SessionEngine(
         intersectionSnapshots = intersectionStore.snapshot(nowMs, INTERSECTION_MAX_AGE_MS)
     }
 
-    /**
-     * The station table rides along with the status broadcast, so it is capped to the most recently
-     * active stations and throttled. Clearing the table forces the next broadcast to carry it.
-     */
+    /** Throttles station snapshots; clearing the table forces the next one. */
     private fun shouldPublishStations(): Boolean {
         val now = SystemClock.elapsedRealtime()
         if (
@@ -951,14 +902,7 @@ internal class SessionEngine(
 
     private fun reconcileHost() = resources.apply(hostPolicy(), ::notificationSummary)
 
-    /**
-     * Ends everything the bridge can own and leaves no trace of it.
-     *
-     * The Stop action, a task the user swiped away, a receiver unplugged for good, and a command that
-     * started no work all funnel here, so that "stopped" has exactly one meaning: no capture, no
-     * replay, no CAM, no broker session, no wake lock, no timer left armed, and nothing in the
-     * notification shade. It is safe to call twice, which is what a Stop followed by onDestroy needs.
-     */
+    /** Single teardown path for every kind of stop. Idempotent. */
     private fun stopEverything(message: String = "Capture stopped") {
         handler.removeCallbacks(maintenance)
         handler.removeCallbacks(reconnect)
@@ -968,14 +912,7 @@ internal class SessionEngine(
         reassessLifetime()
     }
 
-    /**
-     * Starts the refresh loop that keeps the notification, the stats and the spool moving, if it is not
-     * already running.
-     *
-     * It is normally started once, from onCreate, but stopping removes the callback the loop reposts
-     * itself through. Without this, a service that is stopped and started again without being destroyed
-     * in between would run a capture behind a notification frozen at its last message.
-     */
+    /** (Re)starts the periodic maintenance loop; stopping removes its callback. */
     private fun ensureMaintenanceRunning() {
         handler.removeCallbacks(maintenance)
         handler.post(maintenance)
@@ -997,11 +934,7 @@ internal class SessionEngine(
         macAddressesDirty = false
     }
 
-    /**
-     * Forgets every discovered station: the aggregated table, the stored copy, and the address set
-     * behind the home screen counter. Packets received afterwards start the table again. Without
-     * [includeRoadSideUnits] the road side units stay, because the map shows them from history.
-     */
+    /** Clears the station table, its persisted copy and the address counter. RSUs are kept unless [includeRoadSideUnits]. */
     private fun clearDiscoveredStations(includeRoadSideUnits: Boolean) {
         stationStore.clear(keepRoadSideUnits = !includeRoadSideUnits)
         val kept = stationStore.persistenceSnapshot().mapTo(HashSet()) { it.macAddress }
@@ -1016,14 +949,11 @@ internal class SessionEngine(
     private fun hasTxApproval(): Boolean = settings.txApproved
 
     private companion object {
-        /** Minimum time between status broadcasts that include the station table. */
         private const val STATIONS_PUBLISH_INTERVAL_MS = 1_000L
 
-        /** How long an automatic capture waits for a receiver that was pulled out before it ends. */
         private const val AUTO_UNPLUG_STOP_MS = 10_000L
         private const val MAINTENANCE_INTERVAL_MS = 2_000L
         private const val PACKET_STATUS_INTERVAL_MS = 100L
-        /** How often a persistently full TX queue may repeat itself in a status broadcast. */
         private const val TX_QUEUE_FULL_STATUS_INTERVAL_MS = 1_000L
         private const val LIVE_MAP_SNAPSHOT_INTERVAL_MS = 1_000L
     }

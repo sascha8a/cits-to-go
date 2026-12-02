@@ -141,22 +141,13 @@ internal class ForegroundResources(private val host: Service) {
         manager.createNotificationChannel(stationDiscoveryChannel)
     }
 
-    /**
-     * Takes the ongoing notification and the discovery alerts down explicitly.
-     *
-     * The service otherwise trusts the framework to remove a foreground-service notification when the
-     * service dies. That is the one thing nobody notices until it fails, because what is left on screen
-     * is a STOP button for a bridge that already stopped, which reads exactly like a bridge that
-     * refused to.
-     */
+    /** Removes the foreground notification and station alerts explicitly instead of relying on the framework. */
     fun clear() {
         if (work != ForegroundWork.None) runCatching { host.stopForeground(Service.STOP_FOREGROUND_REMOVE) }
         work = ForegroundWork.None
         val manager = host.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         runCatching { manager.cancel(NOTIFICATION_ID) }
-        // Station alerts are dismissible by hand but nothing dismissed them for us, so they used to
-        // outlive the capture that raised them. The posted ids are cancelled by name: walking a range
-        // from the base would eventually reach the app update notification, which is not ours to take.
+        // Cancel only the ids we posted; a range would also hit the app update notification.
         stationNotificationIds.forEach { runCatching { manager.cancel(it) } }
         stationNotificationIds.clear()
     }

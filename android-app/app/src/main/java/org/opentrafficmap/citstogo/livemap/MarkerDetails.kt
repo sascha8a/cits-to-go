@@ -118,7 +118,6 @@ object MarkerDetailsFormat {
         }
     }
 
-    // A zero time stands for never, in rows carried over from before the discovery table had times.
     private fun ago(atMs: Long, nowMs: Long): String = if (atMs == 0L) UNAVAILABLE else "${duration(nowMs - atMs)} ago"
 
     private const val UNAVAILABLE = "Unavailable"

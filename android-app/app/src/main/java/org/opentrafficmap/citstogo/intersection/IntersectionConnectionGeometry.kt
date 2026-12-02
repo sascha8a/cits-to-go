@@ -10,14 +10,8 @@ internal data class Float2(val x: Float, val y: Float) {
 }
 
 /**
- * Physical policy for the topology connector drawn between two MAPEM lanes that MAPEM says connect.
- *
- * * `gapCm <= [COINCIDENT_GAP_CM]`: the endpoints are effectively the same point; a connector is
- *   optional (drawn, but visually a no-op).
- * * `gapCm <= [MAX_CONNECTOR_GAP_CM]`: MAPEM describes the topology separately from the geometry, so
- *   a short connector is drawn to make the movement continuous.
- * * otherwise: the endpoints are too far apart to be a genuine topology gap; the lanes stay separate
- *   and the caller records a debug warning rather than hiding bad data behind a long bridge.
+ * Gap classification between connected lanes: up to [COINCIDENT_GAP_CM] the endpoints coincide, up to
+ * [MAX_CONNECTOR_GAP_CM] a connector is drawn, beyond that the gap is reported as suspicious data.
  */
 internal enum class LaneConnectorKind { None, Coincident, Draw, TooFar }
 
@@ -33,14 +27,7 @@ internal data class LaneConnector(
 private const val COINCIDENT_GAP_CM = 25.0
 private const val MAX_CONNECTOR_GAP_CM = 800.0
 
-/**
- * Selects the closest endpoint pair across two decoded lanes and classifies the gap.
- *
- * Endpoint selection is done in the lane's centimetre coordinate space so it is independent of the
- * screen projection (a uniform scale with a single axis flip keeps the nearest pair nearest). A lane
- * can point either way, so the destination endpoint is chosen by proximity rather than by
- * `first()`/`last()`.
- */
+/** Closest endpoint pair of two lanes (in cm, either lane direction), with its gap classified. */
 internal fun laneConnector(source: MapLane, target: MapLane): LaneConnector? {
     val sourceEndpoints = laneEndpointPairs(source.nodes) ?: return null
     val targetEndpoints = laneEndpointPairs(target.nodes) ?: return null

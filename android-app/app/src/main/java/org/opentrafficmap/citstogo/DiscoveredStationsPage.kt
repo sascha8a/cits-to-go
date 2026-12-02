@@ -114,12 +114,7 @@ import org.opentrafficmap.citstogo.station.StationTime
 import org.opentrafficmap.citstogo.station.TextMatchMode
 import org.opentrafficmap.citstogo.station.TimeShortcut
 
-/**
- * Table of the C-ITS stations the receiver has heard from. Tapping a header sorts by that column, its
- * funnel opens a filter editor that fits the column's values, and dragging its right edge sets the
- * width by hand; the current sort, filters and widths arrive through [tableState] and are handed back
- * through the callbacks so the activity can persist them.
- */
+/** Sortable, filterable, resizable table of discovered stations. */
 @Composable
 internal fun DiscoveredStationsPage(
     state: StationsUiState,
@@ -139,8 +134,7 @@ internal fun DiscoveredStationsPage(
             delay(1_000L)
         }
     }
-    // Keyed on what actually selects and orders the rows, so a column-width drag does not re-sort
-    // and re-measure the whole table on every frame.
+    // Not keyed on widths, so resizing a column does not re-sort.
     val rows = remember(stations, tableState.filters, tableState.sortColumn, tableState.sortDescending, nowMs) {
         tableState.rows(stations, nowMs)
     }
@@ -224,7 +218,7 @@ internal fun DiscoveredStationsPage(
     }
 
     if (confirmClear) {
-        // The map shows the road side units of this table from history, so they stay unless asked for.
+        // RSUs feed the map history, so they are kept by default.
         var includeRoadSideUnits by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { confirmClear = false },
@@ -275,7 +269,6 @@ private fun StationTableToolbar(
     onDropFilter: (StationColumn) -> Unit,
     onAutoWidth: (StationColumn) -> Unit,
 ) {
-    // Every view override the user has set, each one removable by tapping its chip.
     val overrides = buildList {
         tableState.filters.forEach { (column, filter) ->
             add("${column.title}: ${filter.summary}" to { onDropFilter(column) })
@@ -450,9 +443,8 @@ private fun StationTableHeaderCell(
 }
 
 /**
- * Grabber on a column's right edge: drag it to set the width by hand, tap it to hand the column back
- * to the table's own measurement. The dragged width is accumulated here rather than read back from
- * [width], because the state clamps the value and recomposition can lag a frame behind the finger.
+ * Drag to resize, tap to reset. The drag accumulates locally because [width] is clamped and can lag
+ * a frame behind the finger.
  */
 @Composable
 private fun StationColumnResizeHandle(
@@ -542,8 +534,7 @@ private fun StationTableCell(
 ) {
     val text = column.display(station)
     val missing = text == StationColumn.MISSING
-    // A double tap on a position shows the station on the map. The gesture outlives recompositions of the row, so it
-    // reads the latest station.
+    // Double tap on a position shows it on the map.
     val showOnMapLabel = stringResource(R.string.show_on_map)
     val currentStation by rememberUpdatedState(station)
     val currentOnShowOnMap by rememberUpdatedState(onShowOnMap)
@@ -588,7 +579,6 @@ private fun StationTableCell(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            // "How long ago" under the timestamp the table is sorted by.
             val caption = if (column === StationColumn.lastSeen && station.lastSeenMs > 0L) {
                 StationTime.ago(station.lastSeenMs, nowMs)
             } else {
@@ -618,12 +608,7 @@ private fun StationTableMessage(title: String, detail: String) {
     }
 }
 
-/**
- * Filter editor for one column. Each kind of value gets controls that fit it - match modes for text,
- * bounds for counts, a dBm slider for signal, a date range with rolling shortcuts for timestamps -
- * and the result is handed back as a [StationFilter]; a selection that holds no constraint removes
- * the filter again.
- */
+/** Filter editor for one column; the controls depend on [StationColumn.kind]. */
 @Composable
 private fun StationFilterDialog(
     column: StationColumn,
@@ -672,10 +657,7 @@ private fun StationFilterDialogScaffold(
     )
 }
 
-/**
- * Chip border with a clearly drawn outline, so a filter option reads as a button rather than a
- * label. Material's default unchecked border is too faint for that inside a dialog.
- */
+/** Stronger than Material's default unchecked border, which is too faint inside a dialog. */
 @Composable
 private fun StationFilterChipBorder(selected: Boolean): BorderStroke = FilterChipDefaults.filterChipBorder(
     enabled = true,
@@ -792,7 +774,7 @@ private fun StationCountFilterDialog(
     }
 }
 
-/** Whole dBm a signal filter may span; a bound left at the edge of this range means "no limit". */
+/** A bound at the edge of this range means "no limit". */
 private val RSSI_FILTER_RANGE_DBM = -110f..-20f
 
 @Composable
@@ -846,7 +828,7 @@ private fun StationSignalFilterDialog(
                     color = MaterialTheme.colorScheme.secondary,
                 )
             }
-            // 44 steps over 90 dBm puts the thumb on every second dBm, coarse enough to hit with a finger.
+            // 2 dBm steps.
             RangeSlider(
                 value = bounds,
                 onValueChange = { bounds = it },
@@ -962,10 +944,8 @@ private fun StationDateRangeButton(
 }
 
 /**
- * Material's range calendar in one dialog: both ends are selected in the same view. 1.4.0 ships no
- * `DateRangePickerDialog`, and a plain `AlertDialog` sizes itself to its content - the picker's
- * minimum content width then squeezes the month grid until day letters overlap - so the dialog
- * takes the screen width itself and hands the full measure to the picker.
+ * Material3 has no `DateRangePickerDialog`, and an `AlertDialog` wraps content and squeezes the
+ * month grid, so this dialog takes the full screen width.
  */
 @Composable
 private fun StationDateRangePickerDialog(
@@ -974,8 +954,7 @@ private fun StationDateRangePickerDialog(
     onDismiss: () -> Unit,
     onPick: (LocalDate?, LocalDate?) -> Unit,
 ) {
-    // The picker reports UTC middays; they are read back as dates and placed in the local zone by
-    // the caller, so the days that are selected are the days that are filtered on.
+    // The picker works in UTC; the caller converts the selected dates to local time.
     val pickerState = rememberDateRangePickerState(
         initialSelectedStartDateMillis = initialFrom?.toPickerUtcMillis(),
         initialSelectedEndDateMillis = initialTo?.toPickerUtcMillis(),
@@ -991,10 +970,7 @@ private fun StationDateRangePickerDialog(
             tonalElevation = 6.dp,
         ) {
             Column(Modifier.padding(top = 14.dp)) {
-                // Bounded height, not a scroll wrapper: the picker scrolls its months itself.
-                // The compact headline skeleton and the own title/headline slots keep "Select
-                // dates" and the range left aligned with the calendar, and the mode toggle on the
-                // right edge, instead of the default's indented, wrapping layout.
+                // Bounded height; the picker scrolls its months itself.
                 Box(modifier = Modifier.heightIn(max = 520.dp)) {
                     DateRangePicker(
                         state = pickerState,
@@ -1060,7 +1036,7 @@ private fun Long.toPickerUtcDay(): LocalDate = Instant.ofEpochMilli(this).atZone
 
 private val FILTER_HEADLINE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yy")
 
-/** Headline like `15.10.26 – 17.10.26` from the UTC middays the picker reports. */
+/** e.g. `15.10.26 – 17.10.26` */
 private fun rangeHeadline(state: DateRangePickerState): String {
     fun part(millis: Long?) =
         millis?.let { FILTER_HEADLINE_FORMAT.format(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC)) } ?: "----"
@@ -1091,10 +1067,7 @@ private fun StationFilterError(text: String) {
     Text(text, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
 }
 
-/**
- * Width of every column: the one the user dragged it to, or otherwise the width its widest visible
- * cell needs, never narrower than what its own header needs or the column's floor.
- */
+/** User-set width, or the width of the widest visible cell or header. */
 @Composable
 private fun rememberColumnWidths(
     rows: List<DiscoveredStation>,
@@ -1110,10 +1083,6 @@ private fun rememberColumnWidths(
     }
 }
 
-/**
- * Width [column] needs: the widest cell text in [rows], or its own header, whichever is wider,
- * within the column's bounds. Cells are single-line, so measuring them is exact.
- */
 private fun StationColumn.fittedWidth(
     rows: List<DiscoveredStation>,
     measurer: TextMeasurer,
@@ -1127,27 +1096,20 @@ private fun StationColumn.fittedWidth(
     return with(density) {
         val cells = measurer.measure(widest, cellStyleFor(this@fittedWidth)).size.width.toDp() +
             (CELL_HORIZONTAL_PADDING_DP * 2).dp
-        // Titles wrap onto two lines when they can, but a single long word such as SPATEM cannot be
-        // split, so only titles with a space are allowed to count as half their width.
+        // Titles with a space can wrap onto two lines, so they need only about half their width.
         val titleWidth = measurer.measure(title, HEADER_TEXT_STYLE).size.width.toDp()
         val header = (if (' ' in title) titleWidth / 2f else titleWidth) + HEADER_OVERHEAD_DP.dp
         maxOf(cells, header, minWidthDp.dp).coerceAtMost(StationColumn.MAX_WIDTH_DP.dp)
     }
 }
 
-/** Left and right padding of a table cell. */
 private const val CELL_HORIZONTAL_PADDING_DP = 8
 
-/**
- * Room a header cell needs around its title: cell padding, the sort arrow, the gap, the filter
- * button, the resize handle and its gap.
- */
+/** Padding, sort arrow, filter button and resize handle. */
 private const val HEADER_OVERHEAD_DP = 68
 
-/** Drag strip width on a column header's right edge. */
 private const val RESIZE_HANDLE_WIDTH_DP = 12
 
-/** The style cells are drawn in, which is what the table measures to size a column. */
 private fun cellStyleFor(column: StationColumn): TextStyle = if (column in MONOSPACE_COLUMNS) {
     CELL_TEXT_STYLE.copy(fontFamily = FontFamily.Monospace)
 } else {
@@ -1156,10 +1118,8 @@ private fun cellStyleFor(column: StationColumn): TextStyle = if (column in MONOS
 
 private val CELL_TEXT_STYLE = TextStyle(fontSize = 12.sp, lineHeight = 15.sp)
 
-/** Header titles are drawn in this face, so a column has to leave room for it as well. */
 private val HEADER_TEXT_STYLE = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
 
-/** Digits and identifiers scan better in a fixed-width face. */
 private val MONOSPACE_COLUMNS: Set<StationColumn> = setOf(
     StationColumn.macAddress,
     StationColumn.firstSeen,
@@ -1169,13 +1129,11 @@ private val MONOSPACE_COLUMNS: Set<StationColumn> = setOf(
     StationColumn.position,
 ) + StationColumn.packetTypes
 
-/** Day text of the timestamp filter, kept in the table's own `dd.MM.yyyy` idiom. */
 private val FILTER_DAY_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
 private fun dayOf(epochMs: Long): LocalDate =
     Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalDate()
 
-/** First instant of [day] local time, and the last millisecond the table's epoch values can hold in it. */
 private fun dayStartMs(day: LocalDate): Long =
     day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 

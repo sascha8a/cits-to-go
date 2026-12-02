@@ -6,7 +6,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.json.JSONObject
 
-/** What kind of values a column holds, which decides its filter editor and first sort direction. */
 enum class StationColumnKind {
     Text,
     Count,
@@ -15,40 +14,27 @@ enum class StationColumnKind {
     Position,
     ;
 
-    /** Direction the column is sorted in the first time its header is tapped. */
     val sortsDescendingFirst: Boolean get() = this != Text
 }
 
-/**
- * One column of the discovered-stations table: its identity in persisted preferences, how a cell is
- * rendered, and how it sorts and filters.
- *
- * The definitions live outside the composable so that sorting, filtering, and the preference format
- * are testable without a composition, and so a text filter always matches what the user can see.
- */
+/** A column of the discovered-stations table: preference key, rendering, sorting and filtering. */
 class StationColumn(
     val key: String,
     val title: String,
-    /** Floor for the measured, content-sized width; also the width before any column is resized. */
     val minWidthDp: Int,
     val kind: StationColumnKind,
-    /** Set on the packet-type columns, one per [ItsPacketType] the app decodes. */
     val packetType: ItsPacketType? = null,
-    /** Numeric value used for sorting and comparisons, null when the station has no value here. */
     val number: (DiscoveredStation) -> Double? = { null },
-    /** Cell text; the [StationColumnKind.Text] filter matches against exactly this. */
+    /** Cell text; text filters match against this. */
     val display: (DiscoveredStation) -> String = { MISSING },
 ) {
-    /** Whether the table offers a filter for this column at all. */
     val filterable: Boolean get() = kind != StationColumnKind.Position
 
     override fun toString(): String = key
 
     companion object {
-        /** Shown in place of a value no packet ever carried. */
         const val MISSING = "—"
 
-        /** Widest a column may be, so one long value cannot push the rest of the table away. */
         const val MAX_WIDTH_DP = 320
 
         val macAddress = StationColumn(
@@ -77,10 +63,7 @@ class StationColumn(
             display = { station -> StationTime.stamp(station.firstSeenMs) },
         )
 
-        /**
-         * Where the station last said it was, from the GeoNetworking header's source position vector
-         * rather than from any ITS container, so it is the position of the radio that transmitted.
-         */
+        /** From the GeoNetworking source position vector, not from ITS payload containers. */
         val position = StationColumn(
             key = "position",
             title = "GeoNetworking Position",
@@ -121,7 +104,6 @@ class StationColumn(
             display = { station -> station.bestRssiDbm?.let { "$it dBm" } ?: MISSING },
         )
 
-        /** One column per decoded ITS message type, in ITS message ID order. */
         val packetTypes: List<StationColumn> = ItsPacketType.entries.map { type ->
             StationColumn(
                 key = "type_${type.name.lowercase(Locale.US)}",
@@ -134,7 +116,6 @@ class StationColumn(
             )
         }
 
-        /** Columns in the order they appear, left to right. */
         val ordered: List<StationColumn> =
             listOf(macAddress, lastSeen, firstSeen, position) + packetTypes + listOf(lastRssi, bestRssi)
 
@@ -144,13 +125,12 @@ class StationColumn(
     }
 }
 
-/** Shared formatting of the discovery table's timestamps. */
 object StationTime {
     private val clock = DateTimeFormatter.ofPattern("HH:mm:ss")
     private val clockAndDay = DateTimeFormatter.ofPattern("dd.MM HH:mm:ss")
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
-    /** Absolute time of [instantMs], shortened to a plain clock time for today. */
+    /** Clock time for today, date and time otherwise. */
     fun stamp(instantMs: Long, nowMs: Long = System.currentTimeMillis()): String {
         if (instantMs <= 0L) return StationColumn.MISSING
         val moment = Instant.ofEpochMilli(instantMs).atZone(zone)
@@ -172,38 +152,29 @@ object StationTime {
     }
 }
 
-/** The user's sorting, filtering and column widths of the discovery table, persisted between visits. */
+/** Persisted sorting, filters and column widths of the discovery table. */
 data class StationTableState(
     val sortColumn: StationColumn = StationColumn.default,
     val sortDescending: Boolean = StationColumn.default.kind.sortsDescendingFirst,
     val filters: Map<StationColumn, StationFilter> = emptyMap(),
-    /**
-     * Columns the user has dragged wider or narrower, in dp, overriding the width measured from the
-     * cell contents.
-     */
+    /** User-resized column widths in dp; other columns are measured. */
     val widths: Map<StationColumn, Int> = emptyMap(),
 ) {
-    /** Tapping a header sorts by that column, reversing the order when it is already active. */
+    /** Sorts by [column], or reverses if it is already the sort column. */
     fun sortedBy(column: StationColumn): StationTableState = when {
         column != sortColumn -> StationTableState(column, column.kind.sortsDescendingFirst, filters, widths)
         else -> copy(sortDescending = !sortDescending)
     }
 
-    /** Width in dp the user dragged this column's edge to, or null to let the table measure it. */
     fun widthOf(column: StationColumn): Int? = widths[column]
 
-    /** Remembers a dragged width, clamped so no column can crowd the table out of view. */
     fun withWidth(column: StationColumn, widthDp: Int): StationTableState =
         copy(widths = widths + (column to widthDp.coerceIn(column.minWidthDp, StationColumn.MAX_WIDTH_DP)))
 
-    /** Hands the column back to the content-measuring table. */
     fun withoutWidth(column: StationColumn): StationTableState =
         if (!widths.containsKey(column)) this else copy(widths = widths - column)
 
-    /**
-     * Sets or drops [column]'s filter; a blank filter, or one for a column that cannot be filtered,
-     * removes it instead of storing a no-op.
-     */
+    /** A null or blank filter removes the column's filter. */
     fun withFilter(column: StationColumn, filter: StationFilter?): StationTableState {
         val next = filters.toMutableMap()
         if (filter == null || filter.isBlank || !column.filterable) {
@@ -217,13 +188,9 @@ data class StationTableState(
     fun withoutFilter(column: StationColumn): StationTableState =
         if (!filters.containsKey(column)) this else copy(filters = filters - column)
 
-    /** Back to the default ordering, every filter dropped and every column measured again. */
     fun resetView(): StationTableState = DEFAULT
 
-    /**
-     * Filters first, so the visible rows are the ones the user sorted. [nowMs] resolves the rolling
-     * time shortcuts; passing the table's ticking clock keeps them following a live capture.
-     */
+    /** Filtered and sorted rows. [nowMs] resolves rolling time filters. */
     fun rows(stations: List<DiscoveredStation>, nowMs: Long = System.currentTimeMillis()): List<DiscoveredStation> {
         val matching = if (filters.isEmpty()) stations else stations.filter { station ->
             filters.all { (column, filter) -> filter.matches(column, station, nowMs) }
@@ -261,8 +228,7 @@ data class StationTableState(
         fun decode(raw: String?): StationTableState {
             if (raw.isNullOrBlank()) return DEFAULT
             val json = runCatching { JSONObject(raw) }.getOrNull() ?: return DEFAULT
-            // A stored column that no longer exists is dropped, and with it the direction that
-            // belonged to it: an order without its column would be a surprise, not a preference.
+            // Drop the direction too if the stored column no longer exists.
             val storedSortColumn = StationColumn.fromKey(json.optString(KEY_SORT).takeIf { it.isNotEmpty() })
             val sortColumn = storedSortColumn ?: StationColumn.default
             val filters = storedFilters(json.optJSONObject(KEY_FILTERS))
@@ -282,11 +248,7 @@ data class StationTableState(
             )
         }
 
-        /**
-         * Reads the stored filters, accepting both the JSON objects the dedicated editors write and
-         * the free-text queries left by older versions. Keys whose column no longer exists or cannot
-         * be filtered, and values that convert to nothing usable, are dropped.
-         */
+        /** Accepts JSON filters and legacy free-text queries; drops unknown or unusable entries. */
         private fun storedFilters(stored: JSONObject?): Map<StationColumn, StationFilter> {
             if (stored == null) return emptyMap()
             return buildMap {
@@ -304,10 +266,6 @@ data class StationTableState(
             }
         }
 
-        /**
-         * Reads a `{ columnKey: value }` object of non-filter state, dropping keys whose column no
-         * longer exists and values [parse] rejects.
-         */
         private fun <T : Any> storedColumns(
             stored: JSONObject?,
             parse: (StationColumn, String) -> T?,

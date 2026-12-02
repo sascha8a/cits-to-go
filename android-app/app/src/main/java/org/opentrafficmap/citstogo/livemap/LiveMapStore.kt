@@ -19,10 +19,7 @@ data class LiveMapStation(
     val latitude: Int,
     val longitude: Int,
     val heading: Int?,
-    /**
-     * The heading of the latest CAM that had one. A vehicle standing still may send none, but it still faces the way
-     * it last drove, so its pointer and trailer keep that direction.
-     */
+    /** Heading of the latest CAM that had one; a stopped vehicle may omit it. */
     val lastHeading: Int?,
     val speedCms: Int?,
     /** Whether the CAM reports a trailer; false also when it leaves the trailer unknown. */
@@ -52,10 +49,7 @@ data class LiveMapDenm(
     val traces: List<PositionLine> = emptyList(),
 ) : Serializable
 
-/**
- * Positions in transmitted units, 0.1 microdegrees, as pairs of latitude and longitude. One array, so that a snapshot
- * with many traces stays small on its way from the service to the interface.
- */
+/** Latitude/longitude pairs in 0.1 microdegrees, packed into one array. */
 class PositionLine(private val coordinates: IntArray) : Serializable {
     val size: Int get() = coordinates.size / 2
 
@@ -97,11 +91,8 @@ data class LiveMapSnapshot(
 ) : Serializable
 
 /**
- * Received stations and DENM events for the map. Packets come from the capture thread, snapshots are taken by the
- * status publisher. Stations stay until the longest station timeout, DENM events until they expire.
- *
- * Times are phone time. In a replay, the capture time of a frame shifts the detection and expiry time of its DENM: the
- * event stays as long after its reception as it was still valid after its capture.
+ * Stations and DENM events for the map. Times are phone time; in a replay, DENM detection and expiry
+ * are shifted by the frame's capture time.
  */
 class LiveMapStore {
     // In the order of their latest CAM.
@@ -275,10 +266,7 @@ class LiveMapStore {
         const val MAX_STATIONS = 500
         const val MAX_DENMS = 200
 
-        /**
-         * 8 bytes each in the snapshot that the service sends every second. DENMs in the captures nearly always have
-         * one trace of up to 41 positions, so this holds the lines of about a hundred events.
-         */
+        /** Shared budget for event zones and traces; about 100 DENMs with one 41-point trace each. */
         const val MAX_LINE_POSITIONS = 4_000
         const val GENERATION_DELTA_TIME_RANGE = 65_536
         const val CAM_REORDERING_WINDOW_MS = 30_000L

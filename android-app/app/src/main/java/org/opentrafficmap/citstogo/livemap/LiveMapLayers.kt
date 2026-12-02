@@ -161,11 +161,7 @@ internal data class MapLayerFeatures(
     }
 }
 
-/**
- * The sources and layers of the live map: road side units from history, the traces and event zones of DENMs above
- * them, stations above those, DENM markers with their cause above the stations, and on top the pin of a station the
- * map was asked to show. The trailer of the own vehicle lies just below MapLibre's own position.
- */
+/** Map sources and layers, bottom to top: RSUs, DENM traces and zones, stations, DENM markers, focus pin. */
 object LiveMapLayers {
     const val STATIONS = "stations"
     const val STATION_POINTERS = "station-pointers"
@@ -299,9 +295,8 @@ object LiveMapLayers {
     }
 
     /**
-     * Shows the trailer of the own vehicle turned to [headingDeg], or hides it for `null`. It is a layer on the source
-     * of MapLibre's own position, so that it moves with the animated position instead of jumping ahead of it, and
-     * [scale] sizes it like the own vehicle icon. Does nothing before the location component is activated.
+     * Shows the own trailer at [headingDeg], or hides it for null. Uses MapLibre's location source so it
+     * follows the animated position.
      */
     fun updateOwnTrailer(style: Style, headingDeg: Float?, scale: Expression) {
         if (!style.isFullyLoaded) return

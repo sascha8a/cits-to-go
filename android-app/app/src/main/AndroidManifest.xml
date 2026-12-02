@@ -14,11 +14,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!--
-        The capture holds a partial wake lock, and Doze ignores an application wake lock while the
-        app is being optimised away. Reading the state needs no permission and asking the user to open
-        the system list needs this one; the intent used here only opens that list.
-    -->
+    <!-- Needed to open the battery optimisation settings list; optimised apps lose their wake lock. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
@@ -49,16 +45,7 @@
                 android:resource="@xml/usb_device_filter" />
         </activity>
 
-        <!--
-            stopWithTask is what makes "I closed the app" mean "the capture ended". A foreground
-            service outlives its task by default, so without this the notification and the wake lock
-            survive a swipe away. The framework stops the service itself here
-            (ActiveServices.cleanUpServices -> stopServiceLocked), which reaches onDestroy, where the
-            bridge tears all of it down; and it deliberately does not kill a process that holds a
-            foreground service (ActivityTaskSupervisor.cleanUpRemovedTaskLocked), so onDestroy is not
-            cut short. Setting the flag also means onTaskRemoved is never delivered, which is fine:
-            the override exists only for platforms that deviate from that.
-        -->
+        <!-- stopWithTask: swiping the app away stops the capture (via onDestroy). -->
         <service
             android:name=".bridge.CitsBridgeService"
             android:exported="false"

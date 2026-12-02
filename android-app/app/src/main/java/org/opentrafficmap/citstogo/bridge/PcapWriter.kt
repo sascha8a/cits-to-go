@@ -22,17 +22,13 @@ class PcapWriter(
         writeGlobalHeader()
     }
 
-    /**
-     * Records a received [packet] with the radio conditions it arrived under, so a replay reports the
-     * signal strength and channel of the original capture rather than none at all.
-     */
+    /** Writes a received [packet] with its RSSI and frequency in a radiotap header. */
     @Synchronized
     fun writePacket(packet: CitsPacket, absoluteTimestampUs: Long? = null) {
         writeFrame(
             radioHeader = Radiotap.header(
                 RadioInformation(
-                    // The firmware reports zero for a value it did not measure, which radiotap
-                    // records by leaving the field out.
+                    // Firmware uses 0 for "not measured".
                     rssiDbm = packet.rssiDbm.takeIf { it != 0 },
                     frequencyMhz = packet.frequencyMhz.takeIf { it != 0 },
                 ),
@@ -40,13 +36,11 @@ class PcapWriter(
             payload = packet.payload,
             timestampUs = absoluteTimestampUs
                 ?: if (packet.wallClockMs != null) packet.timestampUs else captureTimestampToUnixUs(packet.timestampUs),
-            // The length the frame had on the air, so a frame trimmed by the receiver still replays
-            // as the truncated frame it was.
             originalLength = packet.originalLength.coerceAtLeast(packet.payload.size),
         )
     }
 
-    /** Records [payload] without radio information, as used for frames this app transmitted. */
+    /** For transmitted frames, which have no radio metadata. */
     @Synchronized
     fun writeRawPacket(payload: ByteArray, timestampUs: Long) {
         writeFrame(Radiotap.EMPTY_HEADER, payload, timestampUs, originalLength = payload.size)

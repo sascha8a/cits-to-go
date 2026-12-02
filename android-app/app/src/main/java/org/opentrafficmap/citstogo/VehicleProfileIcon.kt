@@ -40,11 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import org.opentrafficmap.citstogo.srem.SremProfile
 
-/**
- * The icon of the station type of a vehicle profile, from the station type icons in images/station-types. With
- * [trailer], the bicycle, the passenger car and the trucks show the variant that pulls a trailer; the other profiles
- * have none and keep their icon.
- */
+/** Icon for the profile's station type; the trailer variant where one exists. */
 @DrawableRes
 fun SremProfile.iconRes(trailer: Boolean = false): Int = when (this) {
     SremProfile.PEDESTRIAN -> R.drawable.ic_station_type_pedestrian
@@ -63,11 +59,6 @@ fun SremProfile.iconRes(trailer: Boolean = false): Int = when (this) {
     SremProfile.TRAM -> R.drawable.ic_station_type_tram
 }
 
-/**
- * The icon of [profile]: its pictogram on its own dark rounded square, the same in light and dark mode. With
- * [trailer], the profile pulls a trailer: the icon shows it where there is a variant, and a screen reader says so
- * next to the profile name.
- */
 @Composable
 fun VehicleProfileIcon(profile: SremProfile, trailer: Boolean, size: Dp, modifier: Modifier = Modifier) {
     Image(
@@ -77,10 +68,7 @@ fun VehicleProfileIcon(profile: SremProfile, trailer: Boolean, size: Dp, modifie
     )
 }
 
-/**
- * The current vehicle profile as a field that opens a list of all profiles with their icons. The icons of the
- * [trailerProfiles] show their trailer.
- */
+/** Dropdown of vehicle profiles. */
 @Composable
 fun VehicleProfileSelector(
     profile: SremProfile,
