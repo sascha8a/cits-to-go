@@ -33,8 +33,8 @@ import org.opentrafficmap.citstogo.data.StationSnapshot
 import org.opentrafficmap.citstogo.intersection.IntersectionSnapshot
 import org.opentrafficmap.citstogo.livemap.LiveMapSnapshot
 import org.opentrafficmap.citstogo.srem.SremProfile
-import org.opentrafficmap.citstogo.srem.isFreshForSrem
-import org.opentrafficmap.citstogo.srem.sremPackageRequestTimeMs
+import org.opentrafficmap.citstogo.ui.approval.ShakeGate
+import org.opentrafficmap.citstogo.ui.approval.SremRequest
 import org.opentrafficmap.citstogo.station.StationColumn
 import org.opentrafficmap.citstogo.station.StationTableState
 import org.opentrafficmap.citstogo.ui.home.PacketSource
@@ -166,7 +166,7 @@ internal class MainViewModel(
         AutoRecording.folderLabel(autoRecordFolderUri),
     )
     val permissions = PermissionContinuations(android.os.SystemClock.elapsedRealtime())
-    private var lastShakeElapsedMs: Long? = null
+    private val shakeGate = ShakeGate()
 
     fun onLocationPermissionResult(granted: Boolean) {
         if (!permissions.finishLocation()) return
@@ -371,11 +371,9 @@ internal class MainViewModel(
     }
 
     fun onShake(gForce: Float, elapsedMs: Long) {
-        val previous = lastShakeElapsedMs
         if (isTxApproved || presentation.value.txApprovalPromptState != TxApprovalPromptState.Hidden ||
-            !gForce.isFinite() || gForce < 2.7f || (previous != null && elapsedMs - previous < 1_200L)
+            !shakeGate.accept(gForce, elapsedMs)
         ) return
-        lastShakeElapsedMs = elapsedMs
         update { it.copy(txApprovalPromptState = TxApprovalPromptState.Ready) }
         showMessage("Shake detected; TX approval slider unlocked")
     }
@@ -399,29 +397,20 @@ internal class MainViewModel(
     }
 
     fun sendSrem(snapshot: IntersectionSnapshot, inboundLaneId: Int, outboundLaneId: Int) {
-        if (!isTxApproved) {
-            showMessage("TX approval is required before SREM")
-            return
-        }
-        val map = snapshot.map ?: run {
-            showMessage("SREM requires MAPEM geometry")
-            return
-        }
         val state = presentation.value
-        val nowMs = System.currentTimeMillis()
-        val position = state.currentPosition?.takeIf { it.isFreshForSrem(nowMs) } ?: run {
-            showMessage("SREM requires a fresh location")
-            return
-        }
-        dispatch(
-            SessionCommand.SendSrem(
-                map.key.region, map.key.id, inboundLaneId, outboundLaneId,
-                position.latitudeE7, position.longitudeE7, position.timeMs,
-                sremPackageRequestTimeMs(map, inboundLaneId, position, state.sremProfile, nowMs),
-                position.heading, position.accuracyM != null, state.sremProfile.preferenceCode,
-            ),
+        val request = SremRequest.build(
+            state.txApproved, snapshot, inboundLaneId, outboundLaneId, state.currentPosition, state.sremProfile,
+            System.currentTimeMillis(),
         )
-        showMessage("SREM request submitted")
+        when (request) {
+            is SremRequest.Ready -> {
+                dispatch(request.command)
+                showMessage("SREM request submitted")
+            }
+            SremRequest.NotApproved -> showMessage("TX approval is required before SREM")
+            SremRequest.NoMapGeometry -> showMessage("SREM requires MAPEM geometry")
+            SremRequest.StalePosition -> showMessage("SREM requires a fresh location")
+        }
     }
 
     private fun refreshActiveCam() {
