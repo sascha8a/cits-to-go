@@ -8,6 +8,7 @@ class SerialPacketReader(
     diagnosticSource: String = "Serial",
 ) {
     private val logger = java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.Protocol.$diagnosticSource")
+    private val startedNanos = System.nanoTime()
     private var receivedBytes = false
     private var decodedFrame = false
     private var receivedStatistics = false
@@ -47,7 +48,7 @@ class SerialPacketReader(
             val frame = decoder.decode(record, recordLength)
             if (!decodedFrame) {
                 decodedFrame = true
-                logger.info("First valid CTG frame: type=${frame.javaClass.simpleName} encodedBytes=$recordLength; firmware protocol confirmed")
+                logger.info("First valid CTG frame after ${(System.nanoTime() - startedNanos) / 1_000_000} ms: type=${frame.javaClass.simpleName} encodedBytes=$recordLength; firmware protocol confirmed")
             }
             when (frame) {
                 is CtgInboundFrame.Capture -> onPacket(frame.packet)

@@ -1,6 +1,5 @@
 package org.opentrafficmap.citstogo.ui.home
 
-import android.hardware.usb.UsbDevice
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +25,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +73,9 @@ internal fun HomePage(
         onSourceChange = onSourceChange,
         onRefresh = onRefresh,
     )
-    ConnectionDeviceList(state.devices, state.selectedDeviceName, state.source, status, onSelectDevice)
+    if (usbSelectorVisible(state.devices, state.source, status.source.active)) {
+        UsbDeviceSelector(state.devices, state.selectedDeviceName, onSelectDevice)
+    }
     HomeActions(state.source, status, onStart, onStop, onStartPcap, onStopPcap, onStartReplay, onStopReplay)
     LocalContext.current.recordingLabel(status.recording)?.let { Text(it) }
     status.recording.writer.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -186,23 +186,6 @@ private fun SourceTabs(
                     )
                 },
             )
-        }
-    }
-}
-
-@Composable
-private fun ConnectionDeviceList(
-    devices: List<UsbDevice>,
-    selectedDeviceName: String?,
-    source: PacketSource,
-    status: SessionRuntime,
-    onSelectDevice: (String) -> Unit,
-) {
-    if (source == PacketSource.USB && !status.source.active && devices.isNotEmpty() && selectedDeviceName == null) {
-        devices.forEach { device ->
-            TextButton(onClick = { onSelectDevice(device.deviceName) }, modifier = Modifier.fillMaxWidth()) {
-                Text(deviceName(device))
-            }
         }
     }
 }
@@ -409,6 +392,3 @@ private fun HomeMetricCard(metric: HomeMetric, modifier: Modifier = Modifier) {
         }
     }
 }
-
-private fun deviceName(device: UsbDevice): String =
-    listOfNotNull(device.manufacturerName, device.productName).joinToString(" ").ifBlank { device.deviceName }

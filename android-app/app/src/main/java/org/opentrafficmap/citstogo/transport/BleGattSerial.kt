@@ -28,8 +28,11 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 
 @SuppressLint("MissingPermission")
-class BleGattSerial(private val context: Context) : CtgByteTransport {
-    private val logger = Logger.getLogger("org.opentrafficmap.citstogo.BLE.${ConnectionDiagnostics.nextId()}")
+class BleGattSerial(
+    private val context: Context,
+    logId: String = ConnectionDiagnostics.nextId().toString(),
+) : CtgByteTransport {
+    private val logger = Logger.getLogger("org.opentrafficmap.citstogo.BLE.$logId")
     @Volatile private var setupStage = "initializing"
     private val firstNotification = java.util.concurrent.atomic.AtomicBoolean()
     private var firstWriteCompleted = false

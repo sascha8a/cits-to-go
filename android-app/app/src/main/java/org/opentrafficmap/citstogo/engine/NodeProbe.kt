@@ -37,6 +37,7 @@ internal class QueueMeter(val name: QueueName, val capacity: Int, val policy: Ov
     fun cleared() { depth.set(0) }
 
     fun accepted(): Long = accepted.get()
+    fun depth(): Int = depth.get()
 
     /** Returns the gauge and starts a new high-water window at the current depth. */
     fun sample(): QueueGauge {

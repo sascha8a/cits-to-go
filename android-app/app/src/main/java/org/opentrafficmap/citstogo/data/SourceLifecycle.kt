@@ -33,32 +33,39 @@ sealed interface SourceState {
 
 /** All transitions are invoked by the session coordinator. Closing an attempt invalidates its events. */
 internal class SourceLifecycle {
+    private val logger = java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.Source")
     private val current = MutableStateFlow<SourceState>(SourceState.Idle)
     val state = current.asStateFlow()
     val live get() = current.value as? SourceState.Live
 
-    fun start(intent: CaptureIntent) { current.value = SourceState.Live(intent, LinkState.WaitingForDevice) }
+    fun start(intent: CaptureIntent) { move(SourceState.Live(intent, LinkState.WaitingForDevice)) }
     fun waiting(link: LinkState) {
         require(link is LinkState.WaitingForDevice || link is LinkState.WaitingForPermission || link is LinkState.Retry)
-        live?.let { current.value = it.copy(link = link) }
+        live?.let { move(it.copy(link = link)) }
     }
     fun opening(attempt: Long) {
         val source = checkNotNull(live)
-        current.value = source.copy(link = LinkState.Opening(attempt))
+        move(source.copy(link = LinkState.Opening(attempt)))
     }
     fun connected(attempt: Long, description: String): Boolean {
         val source = live ?: return false
         if (source.link != LinkState.Opening(attempt)) return false
-        current.value = source.copy(link = LinkState.Connected(attempt, description))
+        move(source.copy(link = LinkState.Connected(attempt, description)))
         return true
     }
-    fun replay(generation: Long) { current.value = SourceState.Replay(generation, ReplayPhase.Opening) }
+    fun replay(generation: Long) { move(SourceState.Replay(generation, ReplayPhase.Opening)) }
     fun replayPhase(generation: Long, phase: ReplayPhase): Boolean {
         val source = current.value as? SourceState.Replay ?: return false
         if (source.generation != generation || !source.replaying) return false
         if (phase == ReplayPhase.Opening || phase == ReplayPhase.Playing && source.phase != ReplayPhase.Opening) return false
-        current.value = source.copy(phase = phase)
+        move(source.copy(phase = phase))
         return true
     }
-    fun stop() { current.value = SourceState.Idle }
+    fun stop() { move(SourceState.Idle) }
+
+    private fun move(next: SourceState) {
+        if (next == current.value) return
+        logger.info("Source: ${current.value} -> $next")
+        current.value = next
+    }
 }

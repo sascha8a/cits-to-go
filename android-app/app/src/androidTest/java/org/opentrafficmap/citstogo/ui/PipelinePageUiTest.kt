@@ -43,7 +43,7 @@ class PipelinePageUiTest {
         }
     }
 
-    private val spool = QueueGauge(QueueName.MqttSpool, 48_000, 50_000, policy = OverflowPolicy.EvictOldest)
+    private val ingress = QueueGauge(QueueName.MqttIngress, 3_000, 4_096, policy = OverflowPolicy.DropOldest)
 
     private val running = PipelineUiState(
         sessionActive = true,
@@ -53,7 +53,7 @@ class PipelinePageUiTest {
             PipelineNodeUi(PipelineNodeState(PipelineNodeId.Observations, status = NodeStatus.Running,
                 queues = listOf(QueueGauge(QueueName.Mailbox, 3, 4096, policy = OverflowPolicy.DropOldest)))),
             PipelineNodeUi(PipelineNodeState(PipelineNodeId.Mqtt, BrokerPhase.Reconnecting, dropped = 12,
-                queues = listOf(spool), error = "Broker unreachable")),
+                queues = listOf(ingress), error = "Broker unreachable")),
         ),
         edges = listOf(PipelineEdgeUi(PipelineEdge(PipelineNodeId.Source, PipelineNodeId.Graph, 120), perSecond = 40.0)),
     )
@@ -64,8 +64,9 @@ class PipelinePageUiTest {
         compose.onNodeWithText("40.0 pkt/s · 120", substring = true).assertIsDisplayed()
         compose.onNodeWithTag(pipelineNodeTag(PipelineNodeId.Mqtt)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("MQTT reconnecting").assertIsDisplayed()
-        compose.onNodeWithText("48000 / 50000").assertIsDisplayed()
-        compose.onNodeWithText("evicts oldest when full", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("pipeline_queue_MqttIngress").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("MQTT ingress").assertIsDisplayed()
+        compose.onNodeWithText("3000 / 4096").assertIsDisplayed()
     }
 
     @Test fun tappingNodeRevealsError() {

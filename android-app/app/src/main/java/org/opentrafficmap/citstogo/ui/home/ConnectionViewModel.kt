@@ -1,6 +1,5 @@
 package org.opentrafficmap.citstogo.ui.home
 
-import android.hardware.usb.UsbDevice
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -31,9 +30,7 @@ internal class ConnectionViewModel(
     private val preferences: UiPreferencesStore,
     private val messages: StatusMessages,
 ) : ViewModel() {
-    private data class Devices(val all: List<UsbDevice> = emptyList(), val selectedName: String? = null)
-
-    private val devices = MutableStateFlow(Devices())
+    private val devices = MutableStateFlow(UsbDeviceSelection())
 
     val runtime: StateFlow<SessionRuntime> = repository.state.map { it.runtime }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, repository.state.value.runtime)
@@ -50,17 +47,13 @@ internal class ConnectionViewModel(
     /** The user intent behind each pending system prompt, kept across Activity recreation. */
     val permissions = PermissionContinuations(SystemClock.elapsedRealtime())
 
-    val selectedDevice: UsbDevice?
-        get() = devices.value.let { state -> state.all.firstOrNull { it.deviceName == state.selectedName } }
+    val selectedDeviceName: String? get() = devices.value.selectedName
     val selectedTransport: ConnectionMode get() = preferences.value.connectionMode
     val isReceiverBusy: Boolean get() = repository.state.value.runtime.receiverBusy
 
-    fun selectDevice(name: String) = devices.update { it.copy(selectedName = name) }
+    fun selectDevice(name: String) = devices.update { it.select(name) }
 
-    fun updateDevices(all: List<UsbDevice>) = devices.update { state ->
-        val selected = state.selectedName?.takeIf { name -> all.any { it.deviceName == name } }
-        Devices(all, selected ?: all.firstOrNull()?.deviceName)
-    }
+    fun updateDevices(attached: List<UsbDeviceOption>) = devices.update { it.updated(attached) }
 
     /** Picks the home page's source; a transport is remembered while PCAP is picked. */
     fun setPacketSource(source: PacketSource) {
@@ -102,8 +95,8 @@ internal class ConnectionViewModel(
         ).also { plan -> plan.notice?.let(messages::show) }
     }
 
-    private fun homeState(prefs: UiPreferences, devices: Devices, runtime: SessionRuntime) = HomeUiState(
-        devices.all, devices.selectedName,
+    private fun homeState(prefs: UiPreferences, devices: UsbDeviceSelection, runtime: SessionRuntime) = HomeUiState(
+        devices.devices, devices.selectedName,
         PacketSource.selected(runtime.source, prefs.connectionMode, prefs.replaySourceSelected), runtime,
         prefs.vehicleProfile.takeIf { prefs.txApproved }, prefs.selectedDimensions.reportsTrailer,
     )

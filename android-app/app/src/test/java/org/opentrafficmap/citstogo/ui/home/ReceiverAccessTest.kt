@@ -100,6 +100,16 @@ class ReceiverAccessTest {
     }
 
     @Test
+    fun usbCaptureWithoutASelectedDeviceStartsNothing() {
+        access.requestCapture()
+
+        assertEquals(1, platform.noReceiverNotices)
+        assertTrue(platform.started.isEmpty())
+        assertTrue(platform.usbRequests.isEmpty())
+        assertFalse(access.usbReserved)
+    }
+
+    @Test
     fun bluetoothCaptureWaitsForThePermissionPrompt() {
         platform.selectedTransport = ConnectionMode.BLUETOOTH
         platform.missingBluetooth = listOf("BLUETOOTH_CONNECT")
@@ -119,6 +129,7 @@ class ReceiverAccessTest {
         val enrollmentFailures = mutableListOf<String>()
         val flashFailures = mutableListOf<String>()
         var bluetoothRequests = 0
+        var noReceiverNotices = 0
         var missingBluetooth = emptyList<String>()
         var usbPromptError: RuntimeException? = null
 
@@ -157,6 +168,9 @@ class ReceiverAccessTest {
         }
         override fun flashFailed(reason: String) {
             flashFailures += reason
+        }
+        override fun noReceiverFound() {
+            noReceiverNotices++
         }
         override fun show(message: String) {
             messages += message

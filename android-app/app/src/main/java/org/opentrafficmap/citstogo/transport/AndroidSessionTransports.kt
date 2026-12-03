@@ -19,6 +19,7 @@ import org.opentrafficmap.citstogo.util.parcelableExtra
 internal class UsbReceiverDevice(internal val device: UsbDevice) {
     val name get() = device.deviceName
     val isCitsReceiver get() = AutoRecording.isReceiver(device.vendorId)
+    val candidate get() = UsbCandidate(name, device.vendorId, device.productId)
     val label: String
         get() {
             val product = listOfNotNull(device.manufacturerName, device.productName).joinToString(" ").ifBlank { name }
@@ -32,17 +33,17 @@ internal sealed interface UsbEvent {
     data class PermissionResult(val deviceName: String?) : UsbEvent
 }
 
-internal data class TransportOpening(val create: () -> CtgByteTransport, val open: (CtgByteTransport) -> Unit)
+/** [create] takes the label that tags the attempt's log lines. */
+internal data class TransportOpening(val create: (String) -> CtgByteTransport, val open: (CtgByteTransport) -> Unit)
 
 /** Android hardware access only. Source choice, retry, and permission-prompt policy live in the engine. */
 internal class AndroidSessionTransports(private val context: Context) {
     private val usb by lazy { context.getSystemService(UsbManager::class.java) }
-    private val logger = Logger.getLogger(javaClass.name)
+    private val usbLogger = Logger.getLogger("org.opentrafficmap.citstogo.USB")
 
-    fun usbDevices(): List<UsbReceiverDevice> = usb.deviceList.values.map { device ->
-        logger.fine("USB candidate: ${ConnectionDiagnostics.usb(device, usb)}")
-        UsbReceiverDevice(device)
-    }
+    fun usbDevices(): List<UsbReceiverDevice> = usb.deviceList.values.map(::UsbReceiverDevice)
+
+    fun describeUsb(receiver: UsbReceiverDevice): String = ConnectionDiagnostics.usbDetail(receiver.device, usb)
 
     fun hasUsbPermission(receiver: UsbReceiverDevice): Boolean = usb.hasPermission(receiver.device)
 
@@ -51,33 +52,35 @@ internal class AndroidSessionTransports(private val context: Context) {
             context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED)
 
     fun usbOpening(receiver: UsbReceiverDevice): TransportOpening =
-        TransportOpening({ UsbCdcSerial(usb, receiver.device) }, { (it as UsbCdcSerial).open() })
+        TransportOpening({ logId -> UsbCdcSerial(usb, receiver.device, logId) }, { (it as UsbCdcSerial).open() })
 
     fun bluetoothOpening(): TransportOpening =
-        TransportOpening({ BleGattSerial(context) }, { (it as BleGattSerial).connect() })
+        TransportOpening({ logId -> BleGattSerial(context, logId) }, { (it as BleGattSerial).connect() })
 
     fun bluetoothDiagnostics(transport: CtgByteTransport?) =
         (transport as? BleGattSerial)?.debugParameters()
 
     fun requestUsbPermission(receiver: UsbReceiverDevice) {
-        logger.info("Requesting USB permission from service: ${ConnectionDiagnostics.usb(receiver.device, usb)}")
+        usbLogger.info("Requesting USB permission from service: ${ConnectionDiagnostics.usb(receiver.device, usb)}")
         val intent = Intent(ACTION_USB_PERMISSION).setPackage(context.packageName)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
         runCatching {
             usb.requestPermission(receiver.device, PendingIntent.getBroadcast(context, USB_PERMISSION_REQUEST_CODE, intent, flags))
-        }.onFailure { logger.log(Level.WARNING, "USB permission request failed", it) }
+        }.onFailure { usbLogger.log(Level.WARNING, "USB permission request failed", it) }
     }
 
     fun observeUsb(handler: Handler, onEvent: (UsbEvent) -> Unit): () -> Unit {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val device = intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                usbLogger.info("USB broadcast: ${intent.action?.substringAfterLast('.')} device=${device?.deviceName}" +
+                    (device?.let { " vid=%04x pid=%04x".format(it.vendorId, it.productId) } ?: ""))
                 val event = when (intent.action) {
                     UsbManager.ACTION_USB_DEVICE_ATTACHED -> UsbEvent.Attached(device?.let(::UsbReceiverDevice))
                     UsbManager.ACTION_USB_DEVICE_DETACHED -> UsbEvent.Detached(device?.deviceName)
                     ACTION_USB_PERMISSION -> {
-                        logger.info("USB permission result: granted=${intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)}")
+                        usbLogger.info("Service USB permission result: device=${device?.deviceName} granted=${intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)}")
                         UsbEvent.PermissionResult(device?.deviceName)
                     }
                     else -> return

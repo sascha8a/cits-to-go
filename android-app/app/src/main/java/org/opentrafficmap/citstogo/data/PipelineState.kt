@@ -15,7 +15,7 @@ enum class OverflowPolicy { DropOldest, DropNewest, Reject, Disconnect, EvictOld
 
 enum class PipelineNodeId { Firmware, Source, Graph, Observations, Recorder, Mqtt, Tx }
 
-enum class QueueName { FirmwareUsb, FirmwareBle, BleInput, Mailbox, RecorderChannel, MqttIngress, MqttSpool, TxChannel }
+enum class QueueName { FirmwareUsb, FirmwareBle, BleInput, Mailbox, RecorderChannel, MqttIngress, TxChannel }
 
 /**
  * Point-in-time queue fill. [highWater] is the deepest fill since the previous sample, so short bursts

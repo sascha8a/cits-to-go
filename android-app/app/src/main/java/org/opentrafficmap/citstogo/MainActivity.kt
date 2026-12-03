@@ -56,6 +56,7 @@ import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
 import org.opentrafficmap.citstogo.ui.home.ConnectionViewModel
 import org.opentrafficmap.citstogo.ui.home.ReceiverAccess
 import org.opentrafficmap.citstogo.ui.home.UsbDeviceInfo
+import org.opentrafficmap.citstogo.ui.home.UsbDeviceOption
 import org.opentrafficmap.citstogo.ui.intersection.IntersectionViewModel
 import org.opentrafficmap.citstogo.ui.logs.LogsViewModel
 import org.opentrafficmap.citstogo.ui.map.MapViewModel
@@ -150,7 +151,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     private val receiverPlatform: ReceiverAccess.Platform<UsbDevice> = object : ReceiverAccess.Platform<UsbDevice> {
         override fun info(device: UsbDevice) =
             UsbDeviceInfo(device.deviceName, device.vendorId, device.productId, usbManager.hasPermission(device))
-        override val selectedDevice get() = connection.selectedDevice
+        override val selectedDevice get() = connection.selectedDeviceName?.let { usbManager.deviceList[it] }
         override val selectedTransport get() = connection.selectedTransport
         override val receiverBusy get() = connection.isReceiverBusy
         override val flashReserved get() = firmware.usbReserved
@@ -178,6 +179,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
             firmware.permissionGranted(device)?.let(::requestFlashPermission)
         }
         override fun flashFailed(reason: String) = firmware.permissionFailed(reason)
+        override fun noReceiverFound() = messages.show(getString(R.string.usb_no_receiver))
         override fun show(message: String) = messages.show(message)
     }
     private val receiverAccess: ReceiverAccess<UsbDevice> by lazy { ReceiverAccess(connection.permissions, receiverPlatform) }
@@ -269,14 +271,20 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     }
 
     override fun refreshDevices() {
-        val devices = usbManager.deviceList.values.sortedWith(
-            compareByDescending<UsbDevice> { AutoRecording.isReceiver(it.vendorId) }.thenBy { it.deviceName },
-        )
+        val devices = usbManager.deviceList.values.sortedBy { it.deviceName }
         receiverAccess.onDevicesListed(devices.map { it.deviceName })
-        connection.updateDevices(devices)
-        logger.fine("USB inventory: count=${devices.size} selected=${connection.selectedDevice?.deviceName}")
+        connection.updateDevices(devices.map(::deviceOption))
+        logger.fine("USB inventory: count=${devices.size} selected=${connection.selectedDeviceName}")
         devices.forEach { logger.fine(ConnectionDiagnostics.usb(it, usbManager)) }
     }
+
+    private fun deviceOption(device: UsbDevice) = UsbDeviceOption(
+        name = device.deviceName,
+        vendorId = device.vendorId,
+        productId = device.productId,
+        label = listOfNotNull(device.manufacturerName, device.productName).joinToString(" ").ifBlank { device.deviceName },
+        hasPermission = usbManager.hasPermission(device),
+    )
 
     override fun requestCapture() = receiverAccess.requestCapture()
 

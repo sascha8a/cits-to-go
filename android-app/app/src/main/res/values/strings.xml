@@ -28,6 +28,16 @@
     <string name="home_stop">Stop</string>
     <string name="home_replay">Replay</string>
     <string name="home_stop_replay">Stop replay</string>
+    <string name="usb_no_receiver">No CITS-to-go receiver found</string>
+    <string name="usb_other_devices">Other USB devices (not supported)</string>
+    <string name="usb_kind_receiver">CITS-to-go receiver</string>
+    <string name="usb_kind_espressif">Espressif device</string>
+    <string name="usb_kind_unsupported">Not supported</string>
+    <string name="usb_permission_needed">USB permission not granted yet</string>
+    <string name="usb_foreign_title">Use this USB device?</string>
+    <string name="usb_foreign_message">%1$s is not a CITS-to-go receiver. Opening it can disturb the app or hardware that uses it.</string>
+    <string name="usb_foreign_confirm">Use device</string>
+    <string name="usb_foreign_cancel">Cancel</string>
     <string name="logs_title">Logs</string>
     <string name="logs_time_column">Time (UTC)</string>
     <string name="logs_level_column">Level</string>
@@ -208,7 +218,6 @@
     <string name="pipeline_queue_mailbox">Observation mailbox</string>
     <string name="pipeline_queue_recorder">Recorder queue</string>
     <string name="pipeline_queue_mqtt_ingress">MQTT ingress</string>
-    <string name="pipeline_queue_mqtt_spool">MQTT disk spool</string>
     <string name="pipeline_queue_tx">TX queue</string>
     <string name="pipeline_policy_drop_oldest">drops oldest when full</string>
     <string name="pipeline_policy_drop_newest">drops newest when full</string>

@@ -78,11 +78,60 @@ class DiagnosticLogTest {
 
         assertEquals(
             listOf(
-                "C-ITS to go 1.2.3; session diagnostic log (UTC)",
+                "C-ITS to go 1.2.3; diagnostic log (UTC)",
                 "Android 15 API 35; Test Device",
                 "2026-01-02T03:04:05Z INFO [a] first",
                 "2026-01-02T03:04:06Z ERROR [b] second",
             ),
+            report.lines().dropLast(1),
+        )
+    }
+
+    private fun record(message: String, millis: Long = 0) =
+        LogRecord(Level.INFO, message).apply { this.millis = millis }
+
+    @Test fun `a polling cycle is kept once and its repeats are counted`() {
+        val log = DiagnosticLog()
+        val sunk = mutableListOf<String>()
+        log.sink = { sunk += it.message }
+        repeat(5) {
+            log.publish(record("waiting"))
+            log.publish(record("reconnect in 2000 ms"))
+        }
+        log.publish(record("connected"))
+        val expected = listOf(
+            "waiting", "reconnect in 2000 ms", "Preceding messages repeated; 8 lines suppressed", "connected",
+        )
+        assertEquals(expected, log.entries.value.map { it.message })
+        assertEquals(expected, sunk)
+    }
+
+    @Test fun `a loop that never ends is still reported`() {
+        val log = DiagnosticLog()
+        (0L..70L).forEach { log.publish(record("waiting", it * 1_000)) }
+        assertEquals(
+            listOf("waiting", "Preceding messages repeated; 61 lines suppressed"),
+            log.entries.value.map { it.message },
+        )
+        log.flush()
+        assertEquals("Preceding messages repeated; 9 lines suppressed", log.entries.value.last().message)
+    }
+
+    @Test fun `entries name the logging thread`() {
+        val log = DiagnosticLog()
+        log.publish(record("hello"))
+        val entry = log.entries.value.single()
+        assertEquals(Thread.currentThread().name, entry.thread)
+        assertTrue(entry.asText().endsWith("(${entry.thread}) hello"))
+    }
+
+    @Test fun `report prefers the persisted history and lists USB devices`() {
+        val entries = listOf(DiagnosticEntry(1, java.time.Instant.EPOCH, LogSeverity.INFO, "a", "memory only"))
+        val report = StringBuilder().also {
+            writeDiagnosticReport(it, entries, "1", "platform", persisted = "old session\nthis session\n", usbDevices = listOf("esp"))
+        }.toString()
+        assertEquals(
+            listOf("C-ITS to go 1; diagnostic log (UTC)", "platform", "USB devices at export: 1", "  esp", "old session", "this session"),
             report.lines().dropLast(1),
         )
     }

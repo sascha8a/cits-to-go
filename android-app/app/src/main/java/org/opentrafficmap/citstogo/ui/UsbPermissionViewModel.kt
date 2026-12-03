@@ -11,6 +11,8 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
+import java.util.logging.Level
+import java.util.logging.Logger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.opentrafficmap.citstogo.util.parcelableExtra
@@ -26,12 +28,17 @@ internal class UsbPermissionViewModel(private val app: Application) : AndroidVie
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != ACTION_USB_PERMISSION) return
             val id = intent.getLongExtra(EXTRA_REQUEST_ID, -1)
-            if (pendingId != id || mutableResult.value != null) return
-            mutableResult.value = Result(
+            if (pendingId != id || mutableResult.value != null) {
+                logger.info("Ignoring USB permission result for request $id; pending=$pendingId")
+                return
+            }
+            val result = Result(
                 requestId = id,
                 device = intent.parcelableExtra(UsbManager.EXTRA_DEVICE),
                 granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false),
             )
+            logger.info("USB permission result: request=$id device=${result.device?.deviceName} granted=${result.granted}")
+            mutableResult.value = result
         }
     }
 
@@ -45,10 +52,12 @@ internal class UsbPermissionViewModel(private val app: Application) : AndroidVie
         val flags = PendingIntent.FLAG_ONE_SHOT or
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
         pendingId = requestId
+        logger.info("Requesting USB permission from activity: request=$requestId device=${device.deviceName}")
         try {
             val callback = PendingIntent.getBroadcast(app, requestId.toInt(), intent, flags)
             app.getSystemService(UsbManager::class.java).requestPermission(device, callback)
         } catch (e: RuntimeException) {
+            logger.log(Level.WARNING, "USB permission request $requestId failed", e)
             clear()
             throw e
         }
@@ -64,6 +73,7 @@ internal class UsbPermissionViewModel(private val app: Application) : AndroidVie
     }
 
     private companion object {
+        val logger: Logger = Logger.getLogger("org.opentrafficmap.citstogo.USB")
         const val ACTION_USB_PERMISSION = "org.opentrafficmap.citstogo.action.UI_USB_PERMISSION"
         const val EXTRA_REQUEST_ID = "requestId"
     }

@@ -19,6 +19,19 @@ internal object ConnectionDiagnostics {
             " class=${device.deviceClass} subclass=${device.deviceSubclass}" +
             " interfaces=${device.interfaceCount} permission=${manager.hasPermission(device)}"
 
+    /** [usb] plus the product names and every interface and endpoint. No serial number. */
+    fun usbDetail(device: UsbDevice, manager: UsbManager): String = buildString {
+        append(usb(device, manager))
+        append(" manufacturer=${device.manufacturerName} product=${device.productName}")
+        for (i in 0 until device.interfaceCount) {
+            val intf = device.getInterface(i)
+            append(" | if${intf.id} class=${intf.interfaceClass}/${intf.interfaceSubclass} ep=")
+            append((0 until intf.endpointCount).map(intf::getEndpoint).joinToString(",") {
+                "%02x:type%d".format(it.address, it.type)
+            })
+        }
+    }
+
     fun bluetoothPermissions(context: Context): String {
         val permissions = if (Build.VERSION.SDK_INT >= 31) {
             listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)

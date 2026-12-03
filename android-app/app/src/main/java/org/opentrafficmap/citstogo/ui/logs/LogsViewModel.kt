@@ -1,6 +1,7 @@
 package org.opentrafficmap.citstogo.ui.logs
 
 import android.app.Application
+import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
@@ -18,8 +19,9 @@ import org.opentrafficmap.citstogo.BuildConfig
 import org.opentrafficmap.citstogo.logging.AppLogging
 import org.opentrafficmap.citstogo.logging.DiagnosticEntry
 import org.opentrafficmap.citstogo.logging.writeDiagnosticReport
+import org.opentrafficmap.citstogo.transport.ConnectionDiagnostics
 
-/** The session log history, and its export to a document. */
+/** The log history of this process, and the export of all stored sessions to a document. */
 internal class LogsViewModel(private val app: Application) : AndroidViewModel(app) {
     private val history = AppLogging.history
     private val exportResults = Channel<Boolean>(Channel.BUFFERED)
@@ -29,18 +31,27 @@ internal class LogsViewModel(private val app: Application) : AndroidViewModel(ap
     /** One result per [export]: `true` when the document was written. */
     val exported: Flow<Boolean> = exportResults.receiveAsFlow()
 
-    fun clear() = history.clear()
+    /** Also deletes the stored history of earlier sessions. */
+    fun clear() {
+        viewModelScope.launch(Dispatchers.IO) { AppLogging.clear() }
+    }
 
     fun export(uri: Uri) {
-        val snapshot = history.entries.value
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
+                    AppLogging.flush()
+                    val persisted = AppLogging.files?.read()
+                    val usbDevices = runCatching {
+                        val usb = app.getSystemService(UsbManager::class.java)
+                        usb.deviceList.values.map { ConnectionDiagnostics.usbDetail(it, usb) }
+                    }.getOrNull()
                     val stream = app.contentResolver.openOutputStream(uri) ?: error("No output stream")
                     stream.bufferedWriter().use { writer ->
                         writeDiagnosticReport(
-                            writer, snapshot, BuildConfig.VERSION_NAME,
+                            writer, history.entries.value, BuildConfig.VERSION_NAME,
                             "Android ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}; ${Build.MANUFACTURER} ${Build.MODEL}",
+                            persisted, usbDevices,
                         )
                     }
                 }

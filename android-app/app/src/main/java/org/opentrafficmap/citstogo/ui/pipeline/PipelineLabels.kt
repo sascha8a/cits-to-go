@@ -75,7 +75,6 @@ import org.opentrafficmap.citstogo.data.WriterPhase
     QueueName.Mailbox -> R.string.pipeline_queue_mailbox
     QueueName.RecorderChannel -> R.string.pipeline_queue_recorder
     QueueName.MqttIngress -> R.string.pipeline_queue_mqtt_ingress
-    QueueName.MqttSpool -> R.string.pipeline_queue_mqtt_spool
     QueueName.TxChannel -> R.string.pipeline_queue_tx
 }
 

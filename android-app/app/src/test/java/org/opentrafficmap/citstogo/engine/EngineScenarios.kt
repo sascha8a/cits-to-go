@@ -7,14 +7,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
-import org.opentrafficmap.citstogo.data.BrokerPhase
 import org.opentrafficmap.citstogo.data.OverflowPolicy
 import org.opentrafficmap.citstogo.data.WriterPhase
 import org.opentrafficmap.citstogo.transport.CtgByteTransport
 import org.opentrafficmap.citstogo.pcap.PcapReader
-import org.opentrafficmap.citstogo.mqtt.MqttSpool
-import org.opentrafficmap.citstogo.mqtt.SpoolOffsets
 import org.opentrafficmap.citstogo.protocol.CitsPacket
 
 internal object EngineScenarios {
@@ -174,46 +170,7 @@ internal object EngineScenarios {
         }
     }
 
-    fun spoolOverflowDuringPublish() {
-        val directory = java.nio.file.Files.createTempDirectory("spool-test").toFile()
-        try {
-            val file = java.io.File(directory, "spool")
-            val offsets = object : SpoolOffsets {
-                var offset = 0L
-                override fun load() = offset
-                override fun save(readOffset: Long) { offset = readOffset }
-            }
-            MqttSpool(file, offsets, maxRecords = 3).use { spool ->
-                for (n in 1..3) spool.append(byteArrayOf(n.toByte()))
-                val batch = spool.readBatch(2)
-                check(batch.size == 2)
-                // The independent spool worker can evict part of an in-flight batch.
-                spool.append(byteArrayOf(4))
-                check(spool.capacityDrops() == 1L)
-                spool.ack(batch.last().nextOffset, batch.size)
-                check(spool.pendingCount() == 2L)
-                check(spool.readBatch(10).map { it.payload.single().toInt() } == listOf(3, 4))
-            }
-            MqttSpool(file, offsets).use { check(it.pendingCount() == 2L) }
-
-            val compactingFile = java.io.File(directory, "compacting-spool")
-            MqttSpool(compactingFile, offsets, maxRecords = 3).use { spool ->
-                // Cross the compaction threshold while part of the batch is still pending.
-                for (n in 1..20) spool.append(ByteArray(60_000) { n.toByte() })
-                val batch = spool.readBatch(2)
-                check(batch.map { it.payload.first().toInt() } == listOf(18, 19))
-                spool.append(ByteArray(60_000) { 21 })
-                check(compactingFile.length() == 3 * 60_004L)
-                spool.ack(batch.last().nextOffset, batch.size)
-                check(spool.pendingCount() == 2L)
-                check(spool.readBatch(10).map { it.payload.first().toInt() } == listOf(20, 21))
-            }
-            MqttSpool(compactingFile, offsets).use { check(it.pendingCount() == 2L) }
-        } finally { directory.deleteRecursively() }
-    }
-
-    fun cancelOpeningConnection() = runBlocking {
-        val entered = CountDownLatch(1)
+    fun cancelOpeningConnection() = runBlocking {        val entered = CountDownLatch(1)
         val closed = AtomicBoolean(false)
         val ready = AtomicBoolean(false)
         val transport = object : CtgByteTransport {
@@ -289,28 +246,6 @@ internal object EngineScenarios {
         check(ended.await(3, TimeUnit.SECONDS))
         check(node.phase.value == PlaybackPhase.Closed && !calledBack.get())
     }
-
-    fun brokerFailureDoesNotPreventSpooling() = runBlocking {
-        val directory = java.nio.file.Files.createTempDirectory("mqtt-node-test").toFile()
-        try {
-            val offsets = object : SpoolOffsets {
-                var offset = 0L
-                override fun load() = offset
-                override fun save(readOffset: Long) { offset = readOffset }
-            }
-            val spool = MqttSpool(java.io.File(directory, "spool"), offsets)
-            MqttPublisherNode(this, spool, "test", { System.nanoTime() / 1_000_000 }).use { node ->
-                node.configure(MqttConfiguration("unsupported://broker", "test", 1, 0))
-                node.offer(frame(1))
-                withTimeout(3_000) { node.broker.first { it.phase == BrokerPhase.Reconnecting } }
-                node.configure(null)
-                check(node.broker.value.phase == BrokerPhase.Disabled)
-            }
-            check(spool.pendingCount() == 1L)
-        } finally {
-            directory.deleteRecursively()
-        }
-    }
 }
 
 fun main() {
@@ -323,8 +258,6 @@ fun main() {
         "recorder replacement during finalization" to EngineScenarios::recorderReplacementWaitsForFinalization,
          "cancel opening transport" to EngineScenarios::cancelOpeningConnection,
          "replacement waits for native close" to EngineScenarios::replacementWaitsForNativeClose,
-        "cancel opening replay" to EngineScenarios::cancelOpeningReplay,
-        "spool during broker failure" to EngineScenarios::brokerFailureDoesNotPreventSpooling,
-        "MQTT spool concurrent eviction and recovery" to EngineScenarios::spoolOverflowDuringPublish)
+        "cancel opening replay" to EngineScenarios::cancelOpeningReplay)
     for ((name, run) in cases) { run(); println("PASS: $name") }
 }

@@ -2,6 +2,7 @@ package org.opentrafficmap.citstogo.ui.home
 
 import org.opentrafficmap.citstogo.pcap.AutoRecording
 import org.opentrafficmap.citstogo.transport.ConnectionMode
+import org.opentrafficmap.citstogo.transport.UsbSupport
 import org.opentrafficmap.citstogo.ui.BluetoothAction
 import org.opentrafficmap.citstogo.ui.PermissionContinuations
 import org.opentrafficmap.citstogo.ui.UsbAction
@@ -12,7 +13,7 @@ internal data class UsbDeviceInfo(val name: String, val vendorId: Int, val produ
     val isEsp32: Boolean get() = AutoRecording.isReceiver(vendorId) && productId == ESPRESSIF_USB_JTAG_SERIAL_PRODUCT_ID
 
     companion object {
-        const val ESPRESSIF_USB_JTAG_SERIAL_PRODUCT_ID = 0x1001
+        const val ESPRESSIF_USB_JTAG_SERIAL_PRODUCT_ID = UsbSupport.ESPRESSIF_USB_JTAG_SERIAL_PRODUCT_ID
     }
 }
 
@@ -48,6 +49,8 @@ internal class ReceiverAccess<D : Any>(
         fun enrollmentFailed(reason: String)
         fun flashPermissionGranted(device: D)
         fun flashFailed(reason: String)
+        /** A USB capture was asked for, but there is no receiver and the user picked no other device. */
+        fun noReceiverFound()
         fun show(message: String)
     }
 
@@ -140,7 +143,9 @@ internal class ReceiverAccess<D : Any>(
     private fun requestUsbCapture(autoRecord: Boolean? = null) {
         platform.refreshDevices()
         val device = platform.selectedDevice
-        if (device == null || platform.info(device).hasPermission) {
+        if (device == null) {
+            platform.noReceiverFound()
+        } else if (platform.info(device).hasPermission) {
             platform.startCapture(ConnectionMode.USB, device, autoRecord)
         } else if (requestUsbPermission(device, UsbAction.Capture(autoRecord))) {
             platform.show("Requesting USB permission")

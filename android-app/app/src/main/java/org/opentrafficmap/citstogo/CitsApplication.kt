@@ -10,6 +10,8 @@ import org.opentrafficmap.citstogo.ui.DevicePositionStore
 import org.opentrafficmap.citstogo.ui.StatusMessages
 import org.opentrafficmap.citstogo.logging.AppLogging
 import org.opentrafficmap.citstogo.update.AppUpdateNotifier
+import java.io.File
+import java.time.Instant
 import java.util.logging.Logger
 
 class CitsApplication : Application() {
@@ -23,9 +25,10 @@ class CitsApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLogging.install()
-        Logger.getLogger("org.opentrafficmap.citstogo.Application").info(
-            "App ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}); " +
-                "Android ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}; ${Build.MANUFACTURER} ${Build.MODEL}",
-        )
+        val build = "App ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}); " +
+            "Android ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}; ${Build.MANUFACTURER} ${Build.MODEL}"
+        // noBackupFilesDir: the logs name nearby hardware and stay on the phone unless the user exports them.
+        AppLogging.persist(File(noBackupFilesDir, "logs")) { "=== ${Instant.now()} $build" }
+        Logger.getLogger("org.opentrafficmap.citstogo.Application").info(build)
     }
 }

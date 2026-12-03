@@ -175,9 +175,9 @@ Check:
 The current app should treat this as a reconnectable network failure:
 
 - The MQTT socket is closed.
-- Packets remain in the retry spool.
+- Fresh packets stay queued in memory for about two seconds.
 - The app reconnects with backoff.
-- Publishing resumes from the spool.
+- Publishing resumes with current traffic; older packets were dropped and counted.
 
 If it still happens repeatedly:
 

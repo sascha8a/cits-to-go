@@ -77,7 +77,7 @@ internal class ConnectionNode(
             { if (phase.value == AttemptPhase.Streaming) onTx(this, it) },
             { if (phase.value == AttemptPhase.Streaming) onProtocolError(this, it) },
             { if (phase.value == AttemptPhase.Streaming) onStatistics(this, it) },
-            diagnosticSource = if (usb) "USB" else "BLE",
+            diagnosticSource = "${if (usb) "USB" else "BLE"}.attempt-${session.id}",
         )
         scope.launch {
             val buffer = ByteArray(16 * 1024)

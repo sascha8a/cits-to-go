@@ -16,7 +16,7 @@ import org.opentrafficmap.citstogo.data.SessionCommand
 import org.opentrafficmap.citstogo.data.SessionIntentCodec
 import org.opentrafficmap.citstogo.engine.SessionEngine
 import org.opentrafficmap.citstogo.engine.SessionRunQueue
-import org.opentrafficmap.citstogo.mqtt.openAndroidMqttSpool
+import org.opentrafficmap.citstogo.mqtt.discardLegacyMqttSpool
 import org.opentrafficmap.citstogo.pcap.AndroidPcapDocuments
 import org.opentrafficmap.citstogo.transport.AndroidSessionTransports
 
@@ -41,14 +41,11 @@ class CitsBridgeService : Service() {
                 AndroidSessionTransports(app), AndroidPcapDocuments(app.contentResolver), AndroidCamLocation(app),
             )
             try {
-                val (history, spool) = withContext(Dispatchers.IO) {
-                    app.stationHistory.restore() to runCatching { openAndroidMqttSpool(app) }
+                val history = withContext(Dispatchers.IO) {
+                    app.stationHistory.restore().also { discardLegacyMqttSpool(app) }
                 }
-                if (stopping) {
-                    withContext(Dispatchers.IO) { runCatching { spool.getOrNull()?.close() } }
-                    return@launch
-                }
-                engine.initialize(history, spool)
+                if (stopping) return@launch
+                engine.initialize(history)
             } catch (e: Exception) {
                 engine.destroy(initializationError = e)
                 return@launch

@@ -18,8 +18,8 @@ android {
         applicationId = 'org.opentrafficmap.citstogo'
         minSdk = 26
         targetSdk = 35
-        versionCode = 147
-        versionName = '2.66.6'
+        versionCode = 151
+        versionName = '2.69.0'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     }
 

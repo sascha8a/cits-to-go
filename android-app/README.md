@@ -59,12 +59,20 @@ their own thresholds. `SEVERE` maps to Error, `WARNING` to Warning, `INFO` to In
 and lower levels to Debug. This does not capture arbitrary `android.util.Log`
 calls or system Bluetooth stack logs.
 
+The history is also kept on the phone across restarts, in up to five 1 MiB files
+in the app's no-backup storage, including uncaught exceptions. Messages that a
+retry loop repeats are collapsed into a count. **Export all** on the Logs page
+writes the stored sessions and the currently attached USB devices into one text
+file; **Clear** deletes them. Lines of one connection attempt share the
+`attempt-N` tag.
+
 ### Capture
 
 1. Flash the CITS-to-go firmware to the XIAO ESP32-C5.
 2. Connect the XIAO to the Android phone with a USB-C data cable.
 3. Open the app.
-4. Grant USB permission.
+4. Grant USB permission. With several USB devices attached, pick the receiver on
+   the home page. Devices of other vendors are never picked automatically.
 5. Configure the MQTT broker URI and node ID.
 6. Start capture.
 7. Use **Record PCAP** to choose an output file if local capture is needed.
@@ -108,7 +116,7 @@ CAMs are Release 1 UPER messages (`protocolVersion=2`, `messageID=2`) carried
 over BTP-B destination port 2001, GeoNetworking SHB, EtherType `0x8947`, and a
 broadcast QoS 802.11 data frame. See [CAM implementation notes](../docs/CAM.md).
 
-The bridge runs as a foreground service with a partial wakelock while capture is active, so USB capture and MQTT forwarding continue while the phone is locked. The thread that drains the receiver only drains it: the decode, the station table, the map, the PCAP file and the MQTT spool happen on a worker of their own, and a backlog the worker cannot clear drops the oldest captures rather than closing the link. MQTT publishes are retried through an app-private disk spool when the broker is offline; that spool is a retry buffer with a capacity of about 32 MB, and the oldest packets are dropped once it is full, so a long outage costs the stale start of it rather than the phone's storage. The PCAP recording is the record of what was heard.
+The bridge runs as a foreground service with a partial wakelock while capture is active, so USB capture and MQTT forwarding continue while the phone is locked. The thread that drains the receiver only drains it: the decode, the station table, the map, the PCAP file and the MQTT publish queue happen on a worker of their own, and a backlog the worker cannot clear drops the oldest captures rather than closing the link. MQTT publishes real-time traffic only: packets go straight from a bounded in-memory queue to the broker, and a packet older than about two seconds when it reaches the socket is dropped and counted, so a broker returning after an outage receives fresh traffic instead of a stale backlog. The PCAP recording is the record of what was heard.
 
 ### Closing the app ends the capture
 

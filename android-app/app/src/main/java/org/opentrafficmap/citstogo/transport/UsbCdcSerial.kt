@@ -13,8 +13,10 @@ import java.util.logging.Logger
 class UsbCdcSerial(
     private val usbManager: UsbManager,
     val device: UsbDevice,
+    logId: String = ConnectionDiagnostics.nextId().toString(),
 ) : CtgByteTransport {
-    private val logger = Logger.getLogger("org.opentrafficmap.citstogo.USB.${ConnectionDiagnostics.nextId()}")
+    private val logger = Logger.getLogger("org.opentrafficmap.citstogo.USB.$logId")
+    private var openedNanos = 0L
     private var receivedFirstBytes = false
     private var reportedEmptyRead = false
     private var wroteFirstBytes = false
@@ -29,58 +31,71 @@ class UsbCdcSerial(
     @Synchronized
     fun open(baudRate: Int = 921_600) {
         logger.info("Opening ${description()}; baud=$baudRate interfaces=${device.interfaceCount} permission=${usbManager.hasPermission(device)}")
+        openedNanos = System.nanoTime()
         val conn = usbManager.openDevice(device) ?: run {
             logger.severe("UsbManager.openDevice returned null; permission=${usbManager.hasPermission(device)} attached=${usbManager.deviceList.containsKey(device.deviceName)}")
             throw IOException("Unable to open USB device")
         }
-        logger.fine("UsbManager.openDevice succeeded")
+        logger.fine("UsbManager.openDevice succeeded after ${sinceOpenMs()} ms")
         connection = conn
-        var controlInterface: UsbInterface? = null
 
-        for (i in 0 until device.interfaceCount) {
+        val interfaces = (0 until device.interfaceCount).map { i ->
             val intf = device.getInterface(i)
-            val claimed = conn.claimInterface(intf, true)
-            logger.fine("Interface id=${intf.id} class=${intf.interfaceClass} subclass=${intf.interfaceSubclass} endpoints=${intf.endpointCount} claimed=$claimed")
-            if (!claimed) {
-                logger.warning("Could not claim USB interface ${intf.id}")
-                continue
-            }
-            claimedInterfaces += intf
-            if (controlInterface == null &&
-                (intf.interfaceClass == UsbConstants.USB_CLASS_COMM ||
-                    intf.interfaceClass == UsbConstants.USB_CLASS_CDC_DATA ||
-                    intf.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC)
-            ) {
-                controlInterface = intf
-            }
-            for (e in 0 until intf.endpointCount) {
-                val endpoint = intf.getEndpoint(e)
-                logger.fine("Endpoint address=${endpoint.address} type=${endpoint.type} direction=${endpoint.direction} maxPacket=${endpoint.maxPacketSize}")
-                if (endpoint.type == UsbConstants.USB_ENDPOINT_XFER_BULK &&
-                    endpoint.direction == UsbConstants.USB_DIR_IN &&
-                    inEndpoint == null
-                ) {
-                    inEndpoint = endpoint
-                } else if (endpoint.type == UsbConstants.USB_ENDPOINT_XFER_BULK &&
-                    endpoint.direction == UsbConstants.USB_DIR_OUT &&
-                    outEndpoint == null
-                ) {
-                    outEndpoint = endpoint
-                }
-            }
+            val endpoints = (0 until intf.endpointCount).map(intf::getEndpoint)
+            logger.fine("Interface index=$i id=${intf.id} class=${intf.interfaceClass} subclass=${intf.interfaceSubclass} endpoints=${intf.endpointCount}")
+            endpoints.forEach { logger.fine("  Endpoint address=${it.address} type=${it.type} direction=${it.direction} maxPacket=${it.maxPacketSize}") }
+            UsbInterfaceInfo(
+                index = i,
+                interfaceClass = intf.interfaceClass,
+                hasBulkIn = endpoints.any { it.isBulk(UsbConstants.USB_DIR_IN) },
+                hasBulkOut = endpoints.any { it.isBulk(UsbConstants.USB_DIR_OUT) },
+            )
         }
-
-        if (inEndpoint == null || outEndpoint == null) {
-            logger.severe("USB serial requires bulk IN and OUT endpoints")
+        val selected = UsbSerialInterfaces.select(interfaces) ?: run {
+            logger.severe("No interface with bulk IN and OUT endpoints; not a serial device")
             close()
-            throw IOException("USB serial requires bulk IN and OUT endpoints")
+            throw IOException("USB device has no serial interface")
         }
-        controlInterface?.let {
-            controlInterfaceId = it.id
-            configureCdcAcm(conn, it.id, baudRate)
+        // Forcing a claim detaches the kernel driver. That is fine for the receiver, but on another device it
+        // would take the hardware away from Android (seen with USB WiFi chips and DAB receivers on head units).
+        val force = UsbSupport.of(device.vendorId, device.productId).automatic
+        val data = device.getInterface(selected.data)
+        try {
+            claim(conn, data, force)
+        } catch (e: IOException) {
+            close()
+            throw e
         }
-        logger.info("USB ready; IN=${inEndpoint?.address} OUT=${outEndpoint?.address} control=$controlInterfaceId")
+        val endpoints = (0 until data.endpointCount).map(data::getEndpoint)
+        inEndpoint = endpoints.first { it.isBulk(UsbConstants.USB_DIR_IN) }
+        outEndpoint = endpoints.first { it.isBulk(UsbConstants.USB_DIR_OUT) }
+        selected.control?.let { index ->
+            val control = device.getInterface(index)
+            // Line coding and DTR/RTS are optional for the data stream, so a refused control claim is not fatal.
+            if (runCatching { claim(conn, control, force) }.isSuccess) {
+                controlInterfaceId = control.id
+                configureCdcAcm(conn, control.id, baudRate)
+            }
+        }
+        logger.info(
+            "USB ready; data=${data.id} IN=${inEndpoint?.address} OUT=${outEndpoint?.address} " +
+                "control=$controlInterfaceId forced=$force claimed=${claimedInterfaces.map { it.id }} of ${device.interfaceCount}",
+        )
     }
+
+    private fun sinceOpenMs() = (System.nanoTime() - openedNanos) / 1_000_000
+
+    private fun claim(conn: UsbDeviceConnection, intf: UsbInterface, force: Boolean) {
+        if (!conn.claimInterface(intf, force)) {
+            val reason = if (force) "claim failed" else "it is in use by another driver"
+            logger.warning("Could not claim USB interface ${intf.id} (class=${intf.interfaceClass}, force=$force): $reason")
+            throw IOException("Could not claim USB interface ${intf.id}: $reason")
+        }
+        claimedInterfaces += intf
+    }
+
+    private fun UsbEndpoint.isBulk(direction: Int) =
+        type == UsbConstants.USB_ENDPOINT_XFER_BULK && this.direction == direction
 
     override fun read(buffer: ByteArray, timeoutMs: Int): Int {
         val conn = connection ?: throw IOException("USB serial is not open")
@@ -88,7 +103,7 @@ class UsbCdcSerial(
         val result = conn.bulkTransfer(endpoint, buffer, buffer.size, timeoutMs)
         if (result > 0 && !receivedFirstBytes) {
             receivedFirstBytes = true
-            logger.info("First USB bytes received: count=$result; awaiting valid CTG frame")
+            logger.info("First USB bytes received after ${sinceOpenMs()} ms: count=$result; awaiting valid CTG frame")
         } else if (result <= 0 && !reportedEmptyRead) {
             reportedEmptyRead = true
             logger.fine("First empty USB read: result=$result timeoutMs=$timeoutMs (Android does not distinguish timeout from transfer failure)")
@@ -148,7 +163,7 @@ class UsbCdcSerial(
     override fun close() {
         val conn = connection
         if (conn != null) {
-            logger.info("Closing USB transport; receivedBytes=$receivedFirstBytes wroteBytes=$wroteFirstBytes")
+            logger.info("Closing USB transport after ${sinceOpenMs()} ms; receivedBytes=$receivedFirstBytes wroteBytes=$wroteFirstBytes")
             claimedInterfaces.forEach { runCatching { conn.releaseInterface(it) } }
             runCatching { conn.close() }
         }

@@ -40,7 +40,7 @@ fun DebugPage(
         DebugRow("Stream gaps", status.capture.transportDropped.toString())
         DebugRow("Observation queue drops", status.capture.observationDropped.toString())
         DebugRow("PCAP queue drops", status.recording.writer.dropped.toString())
-        DebugRow("MQTT queue/spool drops", status.publisher.dropped.toString())
+        DebugRow("MQTT drops", status.publisher.dropped.toString())
         if (status.recording.writer.error.orEmpty().isNotBlank()) DebugRow("PCAP error", status.recording.writer.error.orEmpty())
         if (status.publisher.error.orEmpty().isNotBlank()) DebugRow("MQTT error", status.publisher.error.orEmpty())
         DebugRow("Protocol errors", status.capture.protocolErrors.toString())
