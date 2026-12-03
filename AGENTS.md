@@ -26,6 +26,16 @@ Before starting a task, check whether a relevant installed skill exists.
 - Flow tests: `testing-flows-with-turbine`
 - Compose UI test selectors: `finding-nodes-by-tag-text-content`
 - Device crash investigation: `extracting-logs-with-logcat`
+- Edge-to-edge / insets: `edge-to-edge`
+- Compose performance, jank, stability: `jetpack-compose-performance`
+- Test infrastructure and dependencies setup: `testing-setup`
+- ANR risks, main-thread blocking, ANR stack dumps: `anr-audit-and-fix`
+- Permissions and exported components audit: `android-permissions-security`
+- Intent / intent-filter security: `android-intent-security`
+- Recording and analyzing performance traces: `android-profiler`
+- Using the `android` CLI: `android-cli`
+
+Skills live in `.claude/skills/` (provenance in `.claude/skills/README.md`).
 
 Load only the skills relevant to the current task. Do not load the entire catalog.
 
