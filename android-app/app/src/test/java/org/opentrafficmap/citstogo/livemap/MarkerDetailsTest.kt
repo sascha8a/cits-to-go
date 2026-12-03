@@ -3,7 +3,7 @@ package org.opentrafficmap.citstogo.livemap
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.opentrafficmap.citstogo.station.DiscoveredStation
-import org.opentrafficmap.citstogo.station.ItsPacketType
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 class MarkerDetailsTest {
     private val nowMs = 1_785_242_510_000L

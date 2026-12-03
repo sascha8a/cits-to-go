@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 class StationTableStateTest {
     private val now = 1_760_000_000_000L

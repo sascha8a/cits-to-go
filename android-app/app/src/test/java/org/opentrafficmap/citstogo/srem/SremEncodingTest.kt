@@ -7,8 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.opentrafficmap.citstogo.cam.CamIdentity
 import org.opentrafficmap.citstogo.cam.ItsG5FrameBuilder
-import org.opentrafficmap.citstogo.intersection.ItsFrameExtractor
-import org.opentrafficmap.citstogo.intersection.UperBitReader
+import org.opentrafficmap.citstogo.protocol.ItsFrameExtractor
+import org.opentrafficmap.citstogo.protocol.uper.UperBitReader
 
 class SremEncodingTest {
     private val identity = CamIdentity(

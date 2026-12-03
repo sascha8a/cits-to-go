@@ -1,6 +1,6 @@
 package org.opentrafficmap.citstogo.srem
 
-import org.opentrafficmap.citstogo.cam.StationType
+import org.opentrafficmap.citstogo.protocol.StationType
 
 enum class SremProfile(
     val preferenceCode: Int,

@@ -1,6 +1,10 @@
 package org.opentrafficmap.citstogo.intersection
 
 import android.location.Location
+import org.opentrafficmap.citstogo.protocol.ItsExtractionResult
+import org.opentrafficmap.citstogo.protocol.ItsFrameExtractor
+import org.opentrafficmap.citstogo.protocol.ItsPacket
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 class IntersectionStateStore {
     private val maps = LinkedHashMap<IntersectionKey, MapIntersection>()
@@ -53,9 +57,9 @@ class IntersectionStateStore {
 
         val updatedKeys = when {
             its.destinationPort == MapSpatDecoder.BTP_PORT_MAPEM &&
-                its.messageId == MapSpatDecoder.MESSAGE_ID_MAPEM -> decodeMap(its, receivedAtMs)
+                its.messageId == ItsPacketType.MAPEM.messageId -> decodeMap(its, receivedAtMs)
             its.destinationPort == MapSpatDecoder.BTP_PORT_SPATEM &&
-                its.messageId == MapSpatDecoder.MESSAGE_ID_SPATEM -> decodeSpat(its, receivedAtMs)
+                its.messageId == ItsPacketType.SPATEM.messageId -> decodeSpat(its, receivedAtMs)
             else -> emptyList()
         }
         lastKey = updatedKeys.lastOrNull() ?: lastKey

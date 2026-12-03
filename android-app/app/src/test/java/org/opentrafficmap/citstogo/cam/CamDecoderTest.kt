@@ -8,12 +8,14 @@ import org.junit.Test
 import org.opentrafficmap.citstogo.cam.CamHighFrequencyContainer.BasicVehicle
 import org.opentrafficmap.citstogo.cam.CamHighFrequencyContainer.RoadSideUnit
 import org.opentrafficmap.citstogo.cam.CamHighFrequencyContainer.Unknown
-import org.opentrafficmap.citstogo.intersection.IntersectionDecodeException
-import org.opentrafficmap.citstogo.intersection.ItsFrameExtractor
+import org.opentrafficmap.citstogo.protocol.uper.UperDecodeException
+import org.opentrafficmap.citstogo.protocol.ItsFrameExtractor
 import org.opentrafficmap.citstogo.packet.TestFrames.hex
 import org.opentrafficmap.citstogo.packet.TestFrames.shbFrame
 import org.opentrafficmap.citstogo.packet.Tshark
 import org.opentrafficmap.citstogo.srem.SremProfile
+import org.opentrafficmap.citstogo.protocol.StationType
+import org.opentrafficmap.citstogo.protocol.uper.UperBitWriter
 
 class CamDecoderTest {
     private val identity = CamIdentity(
@@ -283,7 +285,7 @@ class CamDecoderTest {
             syntheticCam(heading = 3_602),
         )
 
-        for (cam in cams) assertThrows(IntersectionDecodeException::class.java) { decode(shbFrame(cam)) }
+        for (cam in cams) assertThrows(UperDecodeException::class.java) { decode(shbFrame(cam)) }
     }
 
     /**

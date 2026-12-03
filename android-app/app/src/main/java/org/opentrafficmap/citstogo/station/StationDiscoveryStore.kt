@@ -3,6 +3,7 @@ package org.opentrafficmap.citstogo.station
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicLong
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 /**
  * Per-station aggregates keyed by MAC address. RSUs have their own capacity so passing traffic does

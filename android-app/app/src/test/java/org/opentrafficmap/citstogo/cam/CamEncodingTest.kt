@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.opentrafficmap.citstogo.protocol.ItsTime
+import org.opentrafficmap.citstogo.protocol.StationType
 
 class CamEncodingTest {
     private val identity = CamIdentity(

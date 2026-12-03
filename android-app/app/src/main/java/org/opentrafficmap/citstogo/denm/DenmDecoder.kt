@@ -1,8 +1,8 @@
 package org.opentrafficmap.citstogo.denm
 
-import org.opentrafficmap.citstogo.intersection.IntersectionDecodeException
-import org.opentrafficmap.citstogo.intersection.ItsPacket
-import org.opentrafficmap.citstogo.intersection.UperBitReader
+import org.opentrafficmap.citstogo.protocol.ItsPacket
+import org.opentrafficmap.citstogo.protocol.uper.UperBitReader
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 enum class DenmTermination {
     Cancellation,
@@ -57,7 +57,6 @@ data class ReceivedDenm(
 )
 
 object DenmDecoder {
-    const val MESSAGE_ID_DENM = 1
     private const val DEFAULT_VALIDITY_DURATION_SECONDS = 600
 
     private const val LATITUDE_UNAVAILABLE = 900_000_001
@@ -69,7 +68,7 @@ object DenmDecoder {
      * and the traces of its LocationContainer. Returns `null` for other messages and versions.
      */
     fun decode(packet: ItsPacket): ReceivedDenm? {
-        if (packet.protocolVersion != 2 || packet.messageId != MESSAGE_ID_DENM) return null
+        if (packet.protocolVersion != 2 || packet.messageId != ItsPacketType.DENM.messageId) return null
         val reader = UperBitReader(packet.payload, packet.bodyOffset)
         return reader.denm(packet.stationId)
     }
@@ -202,11 +201,5 @@ object DenmDecoder {
     /** PathDeltaTime is extensible: a value outside 1..65535 follows as an unconstrained integer. */
     private fun UperBitReader.pathDeltaTime() {
         if (bit()) skipOctets(lengthDeterminant()) else constrained(1, 65_535)
-    }
-
-    private fun UperBitReader.inRange(minimum: Long, maximum: Long): Long {
-        val value = constrained(minimum, maximum)
-        if (value > maximum) throw IntersectionDecodeException("DENM value $value is outside $minimum..$maximum")
-        return value
     }
 }

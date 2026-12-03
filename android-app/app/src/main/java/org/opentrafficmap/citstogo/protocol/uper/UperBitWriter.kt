@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.cam
+package org.opentrafficmap.citstogo.protocol.uper
 
 internal class UperBitWriter {
     private var buffer = ByteArray(64)

@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.opentrafficmap.citstogo.transport.ConnectionMode
-import org.opentrafficmap.citstogo.cam.StationType
+import org.opentrafficmap.citstogo.protocol.StationType
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
 import org.opentrafficmap.citstogo.intersection.IntersectionSnapshot
 import org.opentrafficmap.citstogo.livemap.LiveMapSnapshot

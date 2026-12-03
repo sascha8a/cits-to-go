@@ -1,26 +1,29 @@
 package org.opentrafficmap.citstogo.intersection
 
+import org.opentrafficmap.citstogo.protocol.ItsPacket
+import org.opentrafficmap.citstogo.protocol.uper.UperDecodeException
+import org.opentrafficmap.citstogo.protocol.uper.UperBitReader
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
+
 object MapSpatDecoder {
-    const val MESSAGE_ID_SPATEM = 4
-    const val MESSAGE_ID_MAPEM = 5
     const val BTP_PORT_MAPEM = 2003
     const val BTP_PORT_SPATEM = 2004
 
     fun decodeMap(packet: ItsPacket, receivedAtMs: Long): List<MapIntersection> {
-        if (packet.protocolVersion != 2 || packet.messageId != MESSAGE_ID_MAPEM) return emptyList()
+        if (packet.protocolVersion != 2 || packet.messageId != ItsPacketType.MAPEM.messageId) return emptyList()
         val reader = UperBitReader(packet.payload, packet.bodyOffset)
         return readMapData(reader, receivedAtMs)
     }
 
     fun decodeSpat(packet: ItsPacket, receivedAtMs: Long): List<SpatIntersection> {
-        if (packet.protocolVersion != 2 || packet.messageId != MESSAGE_ID_SPATEM) return emptyList()
+        if (packet.protocolVersion != 2 || packet.messageId != ItsPacketType.SPATEM.messageId) return emptyList()
         val reader = UperBitReader(packet.payload, packet.bodyOffset)
         return readSpat(reader, receivedAtMs)
     }
 
     private fun readMapData(reader: UperBitReader, receivedAtMs: Long): List<MapIntersection> {
         val hasExtension = reader.bit()
-        if (hasExtension) throw IntersectionDecodeException("MapData extensions are not supported")
+        if (hasExtension) throw UperDecodeException("MapData extensions are not supported")
         val hasTimeStamp = reader.bit()
         val hasLayerType = reader.bit()
         val hasLayerId = reader.bit()
@@ -31,7 +34,7 @@ object MapSpatDecoder {
         val hasRegional = reader.bit()
         if (hasTimeStamp) reader.constrained(0, 527040)
         reader.constrained(0, 127)
-        if (hasLayerType) readExtensibleEnum(reader, 8)
+        if (hasLayerType) reader.enumerated(8, extensible = true)
         if (hasLayerId) reader.constrained(0, 100)
         val intersections = if (hasIntersections) {
             List(reader.sequenceLength(1, 32)) { readIntersectionGeometry(reader, receivedAtMs) }
@@ -39,15 +42,15 @@ object MapSpatDecoder {
             emptyList()
         }
         if (hasRoadSegments || hasDataParameters || hasRestrictionList) {
-            throw IntersectionDecodeException("Unsupported MAPEM optional branch")
+            throw UperDecodeException("Unsupported MAPEM optional branch")
         }
-        if (hasRegional) reader.regionalExtensions()
+        if (hasRegional) reader.skipRegionalExtensions()
         return intersections
     }
 
     private fun readIntersectionGeometry(reader: UperBitReader, receivedAtMs: Long): MapIntersection {
         val hasExtension = reader.bit()
-        if (hasExtension) throw IntersectionDecodeException("IntersectionGeometry extensions are not supported")
+        if (hasExtension) throw UperDecodeException("IntersectionGeometry extensions are not supported")
         val hasName = reader.bit()
         val hasLaneWidth = reader.bit()
         val hasSpeedLimits = reader.bit()
@@ -61,9 +64,9 @@ object MapSpatDecoder {
         if (hasSpeedLimits) repeat(reader.sequenceLength(1, 9)) { reader.regulatorySpeedLimit() }
         val lanes = List(reader.sequenceLength(1, 255)) { reader.genericLane() }
         if (hasPreemptPriority) {
-            throw IntersectionDecodeException("Unsupported IntersectionGeometry preemptPriorityData")
+            throw UperDecodeException("Unsupported IntersectionGeometry preemptPriorityData")
         }
-        if (hasRegional) reader.regionalExtensions()
+        if (hasRegional) reader.skipRegionalExtensions()
         return MapIntersection(
             key = key,
             name = name,
@@ -78,20 +81,20 @@ object MapSpatDecoder {
 
     private fun readSpat(reader: UperBitReader, receivedAtMs: Long): List<SpatIntersection> {
         val hasExtension = reader.bit()
-        if (hasExtension) throw IntersectionDecodeException("SPAT extensions are not supported")
+        if (hasExtension) throw UperDecodeException("SPAT extensions are not supported")
         val hasTimeStamp = reader.bit()
         val hasName = reader.bit()
         val hasRegional = reader.bit()
         if (hasTimeStamp) reader.constrained(0, 527040)
         if (hasName) reader.ia5String(1, 63)
         val intersections = List(reader.sequenceLength(1, 32)) { reader.intersectionState(receivedAtMs) }
-        if (hasRegional) reader.regionalExtensions()
+        if (hasRegional) reader.skipRegionalExtensions()
         return intersections
     }
 
     private fun UperBitReader.intersectionState(receivedAtMs: Long): SpatIntersection {
         val hasExtension = bit()
-        if (hasExtension) throw IntersectionDecodeException("IntersectionState extensions are not supported")
+        if (hasExtension) throw UperDecodeException("IntersectionState extensions are not supported")
         val hasName = bit()
         val hasMoy = bit()
         val hasTimestamp = bit()
@@ -107,13 +110,13 @@ object MapSpatDecoder {
         if (hasEnabledLanes) repeat(sequenceLength(1, 16)) { constrained(0, 255) }
         val movements = List(sequenceLength(1, 255)) { movementState() }
         if (hasManeuverAssist) repeat(sequenceLength(1, 16)) { connectionManeuverAssist() }
-        if (hasRegional) regionalExtensions()
+        if (hasRegional) skipRegionalExtensions()
         return SpatIntersection(key, revision, moy, timestamp, movements, receivedAtMs)
     }
 
     private fun UperBitReader.movementState(): SignalMovement {
         val hasExtension = bit()
-        if (hasExtension) throw IntersectionDecodeException("MovementState extensions are not supported")
+        if (hasExtension) throw UperDecodeException("MovementState extensions are not supported")
         val hasName = bit()
         val hasManeuverAssist = bit()
         val hasRegional = bit()
@@ -125,20 +128,20 @@ object MapSpatDecoder {
         } else {
             emptyList()
         }
-        if (hasRegional) regionalExtensions()
+        if (hasRegional) skipRegionalExtensions()
         return SignalMovement(signalGroup, events, connectionIds)
     }
 
     private fun UperBitReader.movementEvent(): SignalEvent {
         val hasExtension = bit()
-        if (hasExtension) throw IntersectionDecodeException("MovementEvent extensions are not supported")
+        if (hasExtension) throw UperDecodeException("MovementEvent extensions are not supported")
         val hasTiming = bit()
         val hasSpeeds = bit()
         val hasRegional = bit()
-        val state = MovementPhaseState.fromCode(readRootEnum(this, 10))
+        val state = MovementPhaseState.fromCode(enumerated(10, extensible = false))
         val timing = if (hasTiming) timeChangeDetails() else null
-        if (hasSpeeds) throw IntersectionDecodeException("MovementEvent advisory speeds are not supported")
-        if (hasRegional) regionalExtensions()
+        if (hasSpeeds) throw UperDecodeException("MovementEvent advisory speeds are not supported")
+        if (hasRegional) skipRegionalExtensions()
         return SignalEvent(
             state = state,
             minEndTime = timing?.minEndTime,
@@ -172,7 +175,7 @@ object MapSpatDecoder {
 
     private fun UperBitReader.genericLane(): MapLane {
         val hasExtension = bit()
-        if (hasExtension) throw IntersectionDecodeException("GenericLane extensions are not supported")
+        if (hasExtension) throw UperDecodeException("GenericLane extensions are not supported")
         val hasName = bit()
         val hasIngress = bit()
         val hasEgress = bit()
@@ -193,7 +196,7 @@ object MapSpatDecoder {
             emptyList()
         }
         if (hasOverlays) repeat(sequenceLength(1, 5)) { constrained(0, 255) }
-        if (hasRegional) regionalExtensions()
+        if (hasRegional) skipRegionalExtensions()
         return MapLane(
             id = laneId,
             ingressApproach = ingressApproach,
@@ -213,16 +216,16 @@ object MapSpatDecoder {
         val ingress = bit()
         val egress = bit()
         skipBits(10)
-        val typeIndex = readChoiceIndex(rootChoices = 8, extensible = true)
+        val typeIndex = choiceIndex(rootChoices = 8, extensible = true)
         when (typeIndex) {
             0 -> readPossiblyExtensibleBitString(8)
             1, 4, 6, 7 -> skipBits(16)
             2 -> skipBits(16)
             3 -> skipBits(16)
             5 -> skipBits(16)
-            else -> throw IntersectionDecodeException("Unsupported LaneTypeAttributes extension")
+            else -> throw UperDecodeException("Unsupported LaneTypeAttributes extension")
         }
-        if (hasRegional) regionalExtensions()
+        if (hasRegional) skipRegionalExtensions()
         return LaneAttrs(
             type = when (typeIndex) {
                 0 -> LaneType.Vehicle
@@ -241,8 +244,8 @@ object MapSpatDecoder {
     }
 
     private fun UperBitReader.nodeList(): List<LaneNode> {
-        val choice = readChoiceIndex(rootChoices = 2, extensible = true)
-        if (choice != 0) throw IntersectionDecodeException("Computed lanes are not supported")
+        val choice = choiceIndex(rootChoices = 2, extensible = true)
+        if (choice != 0) throw UperDecodeException("Computed lanes are not supported")
         var x = 0
         var y = 0
         return List(sequenceLength(2, 63)) {
@@ -255,7 +258,7 @@ object MapSpatDecoder {
 
     private fun UperBitReader.nodeXY(): LaneNode {
         val hasExtension = bit()
-        if (hasExtension) throw IntersectionDecodeException("NodeXY extensions are not supported")
+        if (hasExtension) throw UperDecodeException("NodeXY extensions are not supported")
         val hasAttributes = bit()
         val delta = nodeOffsetPoint()
         val attrs = if (hasAttributes) nodeAttributeSetXY() else NodeAttrs()
@@ -266,7 +269,7 @@ object MapSpatDecoder {
 
     private fun UperBitReader.nodeAttributeSetXY(): NodeAttrs {
         val hasExtension = bit()
-        if (hasExtension) throw IntersectionDecodeException("NodeAttributeSetXY extensions are not supported")
+        if (hasExtension) throw UperDecodeException("NodeAttributeSetXY extensions are not supported")
         val hasLocal = bit()
         val hasDisabled = bit()
         val hasEnabled = bit()
@@ -277,30 +280,30 @@ object MapSpatDecoder {
         var stopLine = false
         if (hasLocal) {
             repeat(sequenceLength(1, 8)) {
-                if (readExtensibleEnum(this, 12) == 1) stopLine = true
+                if (enumerated(12, extensible = true) == 1) stopLine = true
             }
         }
-        if (hasDisabled) repeat(sequenceLength(1, 8)) { readExtensibleEnum(this, 40) }
-        if (hasEnabled) repeat(sequenceLength(1, 8)) { readExtensibleEnum(this, 40) }
+        if (hasDisabled) repeat(sequenceLength(1, 8)) { enumerated(40, extensible = true) }
+        if (hasEnabled) repeat(sequenceLength(1, 8)) { enumerated(40, extensible = true) }
         if (hasData) repeat(sequenceLength(1, 8)) { laneDataAttribute() }
         val width = if (hasWidth) signedConstrained(-512, 511) else null
         if (hasElevation) signedConstrained(-512, 511)
-        if (hasRegional) regionalExtensions()
+        if (hasRegional) skipRegionalExtensions()
         return NodeAttrs(stopLine, width)
     }
 
     private fun UperBitReader.laneDataAttribute() {
-        when (readChoiceIndex(rootChoices = 6, extensible = true)) {
+        when (choiceIndex(rootChoices = 6, extensible = true)) {
             0 -> signedConstrained(-150, 150)
             1, 2, 3 -> signedConstrained(-128, 127)
             4 -> signedConstrained(-180, 180)
             5 -> repeat(sequenceLength(1, 9)) { regulatorySpeedLimit() }
-            else -> throw IntersectionDecodeException("Unsupported LaneDataAttribute extension")
+            else -> throw UperDecodeException("Unsupported LaneDataAttribute extension")
         }
     }
 
     private fun UperBitReader.nodeOffsetPoint(): Pair<Int, Int> {
-        return when (readChoiceIndex(rootChoices = 8, extensible = false)) {
+        return when (choiceIndex(rootChoices = 8, extensible = false)) {
             0 -> signedConstrained(-512, 511) to signedConstrained(-512, 511)
             1 -> signedConstrained(-1024, 1023) to signedConstrained(-1024, 1023)
             2 -> signedConstrained(-2048, 2047) to signedConstrained(-2048, 2047)
@@ -312,7 +315,7 @@ object MapSpatDecoder {
                 constrained(-900000000, 900000001)
                 0 to 0
             }
-            else -> throw IntersectionDecodeException("Regional node offsets are not supported")
+            else -> throw UperDecodeException("Regional node offsets are not supported")
         }
     }
 
@@ -333,7 +336,7 @@ object MapSpatDecoder {
 
     private fun UperBitReader.connectionManeuverAssist(): Int {
         val hasExtension = bit()
-        if (hasExtension) throw IntersectionDecodeException("ConnectionManeuverAssist extensions are not supported")
+        if (hasExtension) throw UperDecodeException("ConnectionManeuverAssist extensions are not supported")
         val hasQueueLength = bit()
         val hasAvailableStorageLength = bit()
         val hasWaitOnStop = bit()
@@ -344,7 +347,7 @@ object MapSpatDecoder {
         if (hasAvailableStorageLength) constrained(0, 10000)
         if (hasWaitOnStop) bit()
         if (hasPedBicycleDetect) bit()
-        if (hasRegional) regionalExtensions()
+        if (hasRegional) skipRegionalExtensions()
         return connectionId
     }
 
@@ -357,43 +360,19 @@ object MapSpatDecoder {
 
     private fun UperBitReader.position3D(): Pair<Int, Int> {
         val hasExtension = bit()
-        if (hasExtension) throw IntersectionDecodeException("Position3D extensions are not supported")
+        if (hasExtension) throw UperDecodeException("Position3D extensions are not supported")
         val hasElevation = bit()
         val hasRegional = bit()
         val lat = constrained(-900000000, 900000001).toInt()
         val lon = constrained(-1800000000, 1800000001).toInt()
         if (hasElevation) constrained(-4096, 61439)
-        if (hasRegional) regionalExtensions()
+        if (hasRegional) skipRegionalExtensions()
         return lat to lon
     }
 
     private fun UperBitReader.regulatorySpeedLimit() {
-        readExtensibleEnum(this, 13)
+        enumerated(13, extensible = true)
         constrained(0, 8191)
-    }
-
-    private fun UperBitReader.regionalExtensions() {
-        repeat(sequenceLength(1, 4)) {
-            constrained(0, 255)
-            skipOpenType()
-        }
-    }
-
-    private fun UperBitReader.skipOpenType() {
-        var remainingOctets = openTypeLength()
-        while (remainingOctets >= 16_384) {
-            skipOctets(16_384)
-            remainingOctets -= 16_384
-        }
-        skipOctets(remainingOctets)
-    }
-
-    private fun UperBitReader.openTypeLength(): Int {
-        if (!bit()) return bits(7).toInt()
-        if (!bit()) return bits(14).toInt()
-        val fragments = bits(6).toInt()
-        if (fragments in 1..4) return fragments * 16_384 + openTypeLength()
-        throw IntersectionDecodeException("Unsupported open type length determinant")
     }
 
     private fun UperBitReader.ia5String(minimum: Int, maximum: Int): String {
@@ -404,25 +383,7 @@ object MapSpatDecoder {
 
     private fun UperBitReader.readPossiblyExtensibleBitString(rootSize: Int) {
         val extended = bit()
-        if (extended) throw IntersectionDecodeException("Extensible BIT STRING outside root size is not supported")
+        if (extended) throw UperDecodeException("Extensible BIT STRING outside root size is not supported")
         skipBits(rootSize)
-    }
-
-    private fun UperBitReader.readChoiceIndex(rootChoices: Int, extensible: Boolean): Int {
-        if (extensible && bit()) {
-            throw IntersectionDecodeException("CHOICE extension is not supported")
-        }
-        val width = 32 - Integer.numberOfLeadingZeros(rootChoices - 1)
-        return bits(width).toInt()
-    }
-
-    private fun readExtensibleEnum(reader: UperBitReader, rootValues: Int): Int {
-        if (reader.bit()) throw IntersectionDecodeException("ENUMERATED extension is not supported")
-        return readRootEnum(reader, rootValues)
-    }
-
-    private fun readRootEnum(reader: UperBitReader, rootValues: Int): Int {
-        val width = 32 - Integer.numberOfLeadingZeros(rootValues - 1)
-        return reader.bits(width).toInt()
     }
 }

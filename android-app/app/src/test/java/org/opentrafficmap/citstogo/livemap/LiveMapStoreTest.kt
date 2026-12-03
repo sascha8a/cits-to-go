@@ -12,7 +12,7 @@ import org.opentrafficmap.citstogo.cam.CamIdentity
 import org.opentrafficmap.citstogo.cam.CamPosition
 import org.opentrafficmap.citstogo.cam.ItsG5FrameBuilder
 import org.opentrafficmap.citstogo.cam.ReceivedCam
-import org.opentrafficmap.citstogo.cam.StationType
+import org.opentrafficmap.citstogo.protocol.StationType
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
 import org.opentrafficmap.citstogo.denm.DeltaPosition
 import org.opentrafficmap.citstogo.denm.DenmSituation
@@ -20,7 +20,7 @@ import org.opentrafficmap.citstogo.denm.DenmTermination.Cancellation
 import org.opentrafficmap.citstogo.denm.DenmTermination.Negation
 import org.opentrafficmap.citstogo.denm.ReceivedDenm
 import org.opentrafficmap.citstogo.denm.SyntheticDenm
-import org.opentrafficmap.citstogo.intersection.ItsFrameExtractor
+import org.opentrafficmap.citstogo.protocol.ItsFrameExtractor
 import org.opentrafficmap.citstogo.packet.TestFrames.DENM_PORT
 import org.opentrafficmap.citstogo.packet.TestFrames.shbFrame
 import org.opentrafficmap.citstogo.protocol.ItsTime

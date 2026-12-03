@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.intersection
+package org.opentrafficmap.citstogo.protocol
 
 /** Source Position Vector of a GN packet. Forwarders keep it unchanged (EN 302 636-4-1), so it names the originator. */
 data class GeoNetworkingSource(
@@ -12,24 +12,16 @@ data class GeoNetworkingSource(
     val forwarded: Boolean,
 )
 
-internal data class GeoNetworkingTransportPayload(
+data class GeoNetworkingTransportPayload(
     val btpOffset: Int,
     val payloadLength: Int,
     val source: GeoNetworkingSource,
     val secured: Boolean,
 )
 
-internal sealed interface GeoNetworkingParseResult {
+/** Either the BTP payload's location or one of the [ItsExtractionResult] outcomes that end extraction early. */
+sealed interface GeoNetworkingParseResult {
     data class Success(val payload: GeoNetworkingTransportPayload) : GeoNetworkingParseResult
-    data object NotGeoNetworking : GeoNetworkingParseResult
-
-    /** Basic Header next-header is neither Common Header (1) nor Secured Packet (2). */
-    data class Unsupported(val reason: String, val nextHeader: Int) : GeoNetworkingParseResult
-
-    /** Recognised envelope whose contents could not be decoded. */
-    data class Malformed(val reason: String, val secured: Boolean) : GeoNetworkingParseResult
-
-    data class Beacon(val source: GeoNetworkingSource, val secured: Boolean) : GeoNetworkingParseResult
 }
 
 /**
@@ -44,11 +36,11 @@ internal object GeoNetworkingFrameParser {
 
     fun parse(frame: ByteArray): GeoNetworkingParseResult {
         val snapOffset = frame.indexOf(SNAP_GEONETWORKING)
-        if (snapOffset < 0) return GeoNetworkingParseResult.NotGeoNetworking
+        if (snapOffset < 0) return ItsExtractionResult.NotGeoNetworking
 
         val basicOffset = snapOffset + SNAP_GEONETWORKING.size
         if (frame.size < basicOffset + BASIC_HEADER_LEN) {
-            return GeoNetworkingParseResult.Malformed("Truncated GeoNetworking Basic Header", secured = false)
+            return ItsExtractionResult.Malformed("Truncated GeoNetworking Basic Header", secured = false)
         }
 
         val basicNextHeader = frame[basicOffset].toInt() and 0x0f
@@ -58,18 +50,18 @@ internal object GeoNetworkingFrameParser {
                 val inner = parseCommon(frame, basicOffset + BASIC_HEADER_LEN, remainingHopLimit, secured = false)
             ) {
                 is CommonParseResult.Ok -> GeoNetworkingParseResult.Success(inner.payload)
-                is CommonParseResult.Beacon -> GeoNetworkingParseResult.Beacon(inner.source, secured = false)
+                is CommonParseResult.Beacon -> ItsExtractionResult.Beacon(inner.source, secured = false)
                 CommonParseResult.Malformed ->
-                    GeoNetworkingParseResult.Malformed("Malformed GeoNetworking Common/Extended Header", secured = false)
+                    ItsExtractionResult.Malformed("Malformed GeoNetworking Common/Extended Header", secured = false)
                 CommonParseResult.UnsupportedHeader ->
-                    GeoNetworkingParseResult.Unsupported(
+                    ItsExtractionResult.Unsupported(
                         "Unsupported GeoNetworking Common/Extended Header",
                         nextHeader = basicNextHeader,
                     )
             }
 
             BASIC_NEXT_HEADER_SECURED -> locateSecuredCommon(frame, basicOffset + BASIC_HEADER_LEN, remainingHopLimit)
-            else -> GeoNetworkingParseResult.Unsupported(
+            else -> ItsExtractionResult.Unsupported(
                 "Unsupported GeoNetworking Basic Header next-header $basicNextHeader",
                 nextHeader = basicNextHeader,
             )
@@ -93,7 +85,7 @@ internal object GeoNetworkingFrameParser {
             val parsed = parseCommon(frame, commonOffset, remainingHopLimit, secured = true)
             if (parsed !is CommonParseResult.Ok) continue
             if (candidate != null) {
-                return GeoNetworkingParseResult.Malformed(
+                return ItsExtractionResult.Malformed(
                     "Ambiguous secured GeoNetworking payload",
                     secured = true,
                 )
@@ -101,7 +93,7 @@ internal object GeoNetworkingFrameParser {
             candidate = parsed.payload
         }
         return candidate?.let(GeoNetworkingParseResult::Success)
-            ?: GeoNetworkingParseResult.Malformed(SECURED_COMMON_HEADER_MISSING, secured = true)
+            ?: ItsExtractionResult.Malformed(SECURED_COMMON_HEADER_MISSING, secured = true)
     }
 
     /**
@@ -142,7 +134,7 @@ internal object GeoNetworkingFrameParser {
             is CommonParseResult.Beacon -> parsed.end
             CommonParseResult.Malformed,
             CommonParseResult.UnsupportedHeader ->
-                return GeoNetworkingParseResult.Malformed(SECURED_COMMON_HEADER_MISSING, secured = true)
+                return ItsExtractionResult.Malformed(SECURED_COMMON_HEADER_MISSING, secured = true)
         }
         val unsecuredDataLength = when (firstLengthOctet) {
             0x81 -> u8(frame, lengthOffset + 1)
@@ -150,14 +142,14 @@ internal object GeoNetworkingFrameParser {
             else -> firstLengthOctet
         }
         if (packetEnd != commonOffset + unsecuredDataLength) {
-            return GeoNetworkingParseResult.Malformed(
+            return ItsExtractionResult.Malformed(
                 "Secured GeoNetworking packet length does not match its IEEE 1609.2 unsecuredData",
                 secured = true,
             )
         }
         return when (parsed) {
             is CommonParseResult.Ok -> GeoNetworkingParseResult.Success(parsed.payload)
-            is CommonParseResult.Beacon -> GeoNetworkingParseResult.Beacon(parsed.source, secured = true)
+            is CommonParseResult.Beacon -> ItsExtractionResult.Beacon(parsed.source, secured = true)
             CommonParseResult.Malformed,
             CommonParseResult.UnsupportedHeader -> error("Handled above")
         }

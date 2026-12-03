@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.station
+package org.opentrafficmap.citstogo.protocol
 
 /** ITS message types counted per station, by ITS PDU header `messageId`. */
 enum class ItsPacketType(val messageId: Int, val label: String) {

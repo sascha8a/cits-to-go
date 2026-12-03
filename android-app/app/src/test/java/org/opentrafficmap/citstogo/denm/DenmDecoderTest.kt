@@ -7,8 +7,8 @@ import org.junit.Test
 import org.opentrafficmap.citstogo.denm.DenmTermination.Cancellation
 import org.opentrafficmap.citstogo.denm.DenmTermination.Negation
 import org.opentrafficmap.citstogo.denm.SyntheticDenm.pdu
-import org.opentrafficmap.citstogo.intersection.IntersectionDecodeException
-import org.opentrafficmap.citstogo.intersection.ItsFrameExtractor
+import org.opentrafficmap.citstogo.protocol.uper.UperDecodeException
+import org.opentrafficmap.citstogo.protocol.ItsFrameExtractor
 import org.opentrafficmap.citstogo.packet.TestFrames.DENM_PORT
 import org.opentrafficmap.citstogo.packet.TestFrames.hex
 import org.opentrafficmap.citstogo.packet.TestFrames.shbFrame
@@ -237,7 +237,7 @@ class DenmDecoderTest {
             pdu(roadworksDenm).let { it.copyOf(it.size - 4) },
         )
 
-        for (malformed in pdus) assertThrows(IntersectionDecodeException::class.java) { decode(frame(malformed)) }
+        for (malformed in pdus) assertThrows(UperDecodeException::class.java) { decode(frame(malformed)) }
     }
 
     private fun frame(pdu: ByteArray): ByteArray = shbFrame(pdu, DENM_PORT)

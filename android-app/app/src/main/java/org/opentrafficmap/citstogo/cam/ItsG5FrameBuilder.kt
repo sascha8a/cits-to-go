@@ -3,6 +3,7 @@ package org.opentrafficmap.citstogo.cam
 import java.io.ByteArrayOutputStream
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicInteger
+import org.opentrafficmap.citstogo.protocol.StationType
 import org.opentrafficmap.citstogo.srem.SremIdentity
 import org.opentrafficmap.citstogo.srem.SremRequest
 import org.opentrafficmap.citstogo.srem.SremUperEncoder

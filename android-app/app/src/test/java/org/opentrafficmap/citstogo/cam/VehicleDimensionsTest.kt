@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.opentrafficmap.citstogo.packet.Tshark
+import org.opentrafficmap.citstogo.protocol.StationType
 import org.opentrafficmap.citstogo.srem.SremProfile
 
 class VehicleDimensionsTest {

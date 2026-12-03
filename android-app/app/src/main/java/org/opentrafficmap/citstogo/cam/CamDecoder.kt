@@ -1,8 +1,8 @@
 package org.opentrafficmap.citstogo.cam
 
-import org.opentrafficmap.citstogo.intersection.IntersectionDecodeException
-import org.opentrafficmap.citstogo.intersection.ItsPacket
-import org.opentrafficmap.citstogo.intersection.UperBitReader
+import org.opentrafficmap.citstogo.protocol.ItsPacket
+import org.opentrafficmap.citstogo.protocol.uper.UperBitReader
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 enum class CamHighFrequencyContainer {
     BasicVehicle,
@@ -30,7 +30,6 @@ data class ReceivedCam(
 )
 
 object CamDecoder {
-    const val MESSAGE_ID_CAM = 2
 
     private const val LATITUDE_UNAVAILABLE = 900_000_001
     private const val LONGITUDE_UNAVAILABLE = 1_800_000_001
@@ -45,7 +44,7 @@ object CamDecoder {
      * versions and for CAMs without a position.
      */
     fun decode(packet: ItsPacket): ReceivedCam? {
-        if (packet.protocolVersion != 2 || packet.messageId != MESSAGE_ID_CAM) return null
+        if (packet.protocolVersion != 2 || packet.messageId != ItsPacketType.CAM.messageId) return null
         val reader = UperBitReader(packet.payload, packet.bodyOffset)
         return reader.cam(packet.stationId)
     }
@@ -113,11 +112,5 @@ object CamDecoder {
             speedCms = speed.takeUnless { it == SPEED_UNAVAILABLE },
             trailer = trailer,
         )
-    }
-
-    private fun UperBitReader.inRange(minimum: Long, maximum: Long): Long {
-        val value = constrained(minimum, maximum)
-        if (value > maximum) throw IntersectionDecodeException("CAM value $value is outside $minimum..$maximum")
-        return value
     }
 }

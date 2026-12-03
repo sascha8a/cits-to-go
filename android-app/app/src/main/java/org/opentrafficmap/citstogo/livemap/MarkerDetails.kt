@@ -4,7 +4,8 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import org.opentrafficmap.citstogo.station.DiscoveredStation
-import org.opentrafficmap.citstogo.station.ItsPacketType
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
+import org.opentrafficmap.citstogo.protocol.StationType
 
 /** What the detail card of a tapped marker shows. */
 data class MarkerDetails(
@@ -75,7 +76,7 @@ object MarkerDetailsFormat {
         title = when {
             station.roadSideUnit && RoadSideUnitHistory.trafficLight(station.typeCounts) -> "Traffic light"
             station.roadSideUnit -> "Road side unit"
-            else -> station.geoNetworkingStationType?.let(StationTypes::label) ?: "Station"
+            else -> station.geoNetworkingStationType?.let { StationType.label(it) } ?: "Station"
         },
         rows = heard(
             station.macAddress,

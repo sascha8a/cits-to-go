@@ -7,6 +7,8 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import org.opentrafficmap.citstogo.protocol.ItsTime
+import org.opentrafficmap.citstogo.protocol.StationType
+import org.opentrafficmap.citstogo.protocol.uper.UperBitWriter
 
 data class CamIdentity(
     val stationId: Long,

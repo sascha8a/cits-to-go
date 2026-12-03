@@ -3,33 +3,7 @@ package org.opentrafficmap.citstogo.livemap
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class StationTypesTest {
-    @Test
-    fun cddStationTypesHaveNames() {
-        val names = listOf(
-            "Unknown",
-            "Pedestrian",
-            "Cyclist",
-            "Moped",
-            "Motorcycle",
-            "Passenger car",
-            "Bus",
-            "Light truck",
-            "Heavy truck",
-            "Trailer",
-            "Special vehicle",
-            "Tram",
-            "Light VRU vehicle",
-            "Animal",
-            "Agricultural vehicle",
-            "Road-side unit",
-        )
-
-        assertEquals(names, (0..15).map(StationTypes::label))
-        assertEquals("Unknown (16)", StationTypes.label(16))
-        assertEquals("Unknown (255)", StationTypes.label(255))
-    }
-
+class StationIconGroupTest {
     @Test
     fun iconGroupsFollowTheStationType() {
         val groups = mapOf(
@@ -52,7 +26,7 @@ class StationTypesTest {
 
         for (stationType in 0..255) {
             val expected = groups[stationType] ?: StationIconGroup.Unknown
-            assertEquals("$stationType", expected, StationTypes.iconGroup(stationType))
+            assertEquals("$stationType", expected, StationIconGroup.forStationType(stationType))
         }
         val icons = StationIconGroup.entries.map { it.icon }
         assertEquals(icons.size, icons.toSet().size)

@@ -1,11 +1,11 @@
 package org.opentrafficmap.citstogo.srem
 
-import org.opentrafficmap.citstogo.cam.UperBitWriter
+import org.opentrafficmap.citstogo.protocol.uper.UperBitWriter
 import java.util.Calendar
 import java.util.TimeZone
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 object SremUperEncoder {
-    private const val MESSAGE_ID_SREM = 9
     private const val PROTOCOL_VERSION = 2
     private const val REQUEST_TYPE_PRIORITY = 1
     private val UTC: TimeZone = TimeZone.getTimeZone("UTC")
@@ -29,7 +29,7 @@ object SremUperEncoder {
 
     private fun writeItsPduHeader(out: UperBitWriter, stationId: Long) {
         out.constrained(PROTOCOL_VERSION.toLong(), 0, 255)
-        out.constrained(MESSAGE_ID_SREM.toLong(), 0, 255)
+        out.constrained(ItsPacketType.SREM.messageId.toLong(), 0, 255)
         out.constrained(stationId, 0, 0xffff_ffffL)
     }
 

@@ -11,11 +11,12 @@ import org.opentrafficmap.citstogo.cam.CamDecoder
 import org.opentrafficmap.citstogo.cam.WiresharkCam
 import org.opentrafficmap.citstogo.denm.DenmDecoder
 import org.opentrafficmap.citstogo.denm.WiresharkDenm
-import org.opentrafficmap.citstogo.intersection.ItsFrameExtractor
-import org.opentrafficmap.citstogo.intersection.ItsPacket
+import org.opentrafficmap.citstogo.protocol.ItsFrameExtractor
+import org.opentrafficmap.citstogo.protocol.ItsPacket
 import org.opentrafficmap.citstogo.livemap.LiveMapStore
 import org.opentrafficmap.citstogo.packet.Tshark
 import org.opentrafficmap.citstogo.protocol.ItsTime
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 /**
  * Checks the receive path against tshark on the real captures in the repository's `example-pcap/`. They hold
@@ -33,7 +34,7 @@ class ExampleCapturesTest {
     fun everyCamIsExtractedAndDecodedLikeWireshark() {
         val cams = assertDecodedLikeWireshark(
             label = "CAMs",
-            messageId = CamDecoder.MESSAGE_ID_CAM,
+            messageId = ItsPacketType.CAM.messageId,
             fields = WiresharkCam.fields,
             expected = WiresharkCam::expected,
             decode = CamDecoder::decode,
@@ -49,7 +50,7 @@ class ExampleCapturesTest {
     fun everyDenmIsExtractedAndDecodedLikeWireshark() {
         assertDecodedLikeWireshark(
             label = "DENMs",
-            messageId = DenmDecoder.MESSAGE_ID_DENM,
+            messageId = ItsPacketType.DENM.messageId,
             fields = WiresharkDenm.fields,
             expected = WiresharkDenm::expected,
             decode = DenmDecoder::decode,
@@ -72,11 +73,11 @@ class ExampleCapturesTest {
                 timeoutSeconds = 300,
             ).filter { first(it, "its.latitude") != "900000001" && first(it, "its.longitude") != "1800000001" }
             val expectedStations = wireshark
-                .filter { it.getValue("its.messageId") == "${CamDecoder.MESSAGE_ID_CAM}" }
+                .filter { it.getValue("its.messageId") == "${ItsPacketType.CAM.messageId}" }
                 .map { it.getValue("its.stationId").toLong() }
                 .toSet()
             val denmsByActionId = wireshark
-                .filter { it.getValue("its.messageId") == "${DenmDecoder.MESSAGE_ID_DENM}" }
+                .filter { it.getValue("its.messageId") == "${ItsPacketType.DENM.messageId}" }
                 .groupBy { "${first(it, "its.originatingStationId")}/${first(it, "its.sequenceNumber")}" }
             val expectedDetections = denmsByActionId
                 .mapValues { (_, frames) -> frames.mapNotNullTo(mutableSetOf(), ::detectionIfValid) }
@@ -91,7 +92,7 @@ class ExampleCapturesTest {
             var mostLinePositions = 0
             forEachItsPacket(capture) { _, capturedAtMs, packet ->
                 store.accept(packet, capturedAtMs, capturedAtMs)
-                if (packet.messageId != CamDecoder.MESSAGE_ID_CAM && packet.messageId != DenmDecoder.MESSAGE_ID_DENM) {
+                if (packet.messageId != ItsPacketType.CAM.messageId && packet.messageId != ItsPacketType.DENM.messageId) {
                     return@forEachItsPacket
                 }
                 val snapshot = store.snapshot(capturedAtMs)

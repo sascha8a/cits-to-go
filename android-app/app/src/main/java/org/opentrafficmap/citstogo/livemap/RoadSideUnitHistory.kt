@@ -1,7 +1,7 @@
 package org.opentrafficmap.citstogo.livemap
 
 import org.opentrafficmap.citstogo.station.DiscoveredStation
-import org.opentrafficmap.citstogo.station.ItsPacketType
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 /** A road side unit from the discovery table, at the last GeoNetworking position it sent. */
 data class RoadSideUnitMarker(

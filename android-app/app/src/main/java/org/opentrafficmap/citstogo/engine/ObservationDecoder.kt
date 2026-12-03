@@ -1,10 +1,10 @@
 package org.opentrafficmap.citstogo.engine
 
-import org.opentrafficmap.citstogo.intersection.ItsExtractionResult
-import org.opentrafficmap.citstogo.intersection.ItsFrameExtractor
-import org.opentrafficmap.citstogo.intersection.ItsPacket
+import org.opentrafficmap.citstogo.protocol.ItsExtractionResult
+import org.opentrafficmap.citstogo.protocol.ItsFrameExtractor
+import org.opentrafficmap.citstogo.protocol.ItsPacket
 import org.opentrafficmap.citstogo.protocol.Ieee80211Mac
-import org.opentrafficmap.citstogo.station.ItsPacketType
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 import org.opentrafficmap.citstogo.station.StationObservation
 
 internal data class DecodedObservation(

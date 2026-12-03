@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.opentrafficmap.citstogo.service.AndroidCamLocation
 import org.opentrafficmap.citstogo.cam.*
+import org.opentrafficmap.citstogo.protocol.StationType
 import org.opentrafficmap.citstogo.data.AppSettings
 import org.opentrafficmap.citstogo.data.CamPhase
 import org.opentrafficmap.citstogo.data.CamSettings

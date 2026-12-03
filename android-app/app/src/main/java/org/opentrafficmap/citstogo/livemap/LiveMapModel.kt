@@ -1,5 +1,7 @@
 package org.opentrafficmap.citstogo.livemap
 
+import org.opentrafficmap.citstogo.protocol.StationType
+
 /** A station on the map, in display units. */
 data class StationMarker(
     val stationId: Long,
@@ -93,14 +95,14 @@ object LiveMapModel {
         return StationMarker(
             stationId = station.stationId,
             stationType = station.stationType,
-            typeLabel = StationTypes.label(station.stationType),
+            typeLabel = StationType.label(station.stationType),
             latitude = station.latitude.degrees(),
             longitude = station.longitude.degrees(),
             headingDeg = station.heading?.let { it / 10.0 },
             directionDeg = station.lastHeading?.let { it / 10.0 },
             speedMps = station.speedCms?.let { it / 100.0 },
             trailer = station.trailer,
-            icon = StationTypes.iconGroup(station.stationType).icon,
+            icon = StationIconGroup.forStationType(station.stationType).icon,
             ageMs = ageMs,
             stale = ageMs >= STALE_AFTER_MS,
         )
@@ -113,7 +115,7 @@ object LiveMapModel {
             id = "${denm.originatingStationId}/${denm.sequenceNumber}",
             originatingStationId = denm.originatingStationId,
             stationType = denm.stationType,
-            stationTypeLabel = StationTypes.label(denm.stationType),
+            stationTypeLabel = StationType.label(denm.stationType),
             latitude = denm.latitude.degrees(),
             longitude = denm.longitude.degrees(),
             label = if (causeCode == null || subCauseCode == null) {

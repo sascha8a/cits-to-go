@@ -5,6 +5,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.opentrafficmap.citstogo.protocol.ItsFrameExtractor
+import org.opentrafficmap.citstogo.protocol.ItsPacket
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 import org.opentrafficmap.citstogo.srem.SremProfile
 
 class MapSpatDecoderTest {
@@ -102,7 +105,7 @@ class MapSpatDecoderTest {
         requireNotNull(packet)
         assertEquals(MapSpatDecoder.BTP_PORT_SPATEM, packet.destinationPort)
         assertEquals(2, packet.protocolVersion)
-        assertEquals(MapSpatDecoder.MESSAGE_ID_SPATEM, packet.messageId)
+        assertEquals(ItsPacketType.SPATEM.messageId, packet.messageId)
         assertEquals(1039L, packet.stationId)
     }
 
@@ -375,7 +378,7 @@ class MapSpatDecoderTest {
         return ItsPacket(
             destinationPort = MapSpatDecoder.BTP_PORT_MAPEM,
             protocolVersion = 2,
-            messageId = MapSpatDecoder.MESSAGE_ID_MAPEM,
+            messageId = ItsPacketType.MAPEM.messageId,
             stationId = 4_036,
             bodyOffset = 6,
             payload = ByteArray(6) + writer.toByteArray(),
@@ -519,10 +522,10 @@ class MapSpatDecoderTest {
         return ItsPacket(
             destinationPort = MapSpatDecoder.BTP_PORT_SPATEM,
             protocolVersion = 2,
-            messageId = MapSpatDecoder.MESSAGE_ID_SPATEM,
+            messageId = ItsPacketType.SPATEM.messageId,
             stationId = 1005,
             bodyOffset = 6,
-            payload = byteArrayOf(2, MapSpatDecoder.MESSAGE_ID_SPATEM.toByte(), 0, 0, 3, 0xed.toByte()) + body,
+            payload = byteArrayOf(2, ItsPacketType.SPATEM.messageId.toByte(), 0, 0, 3, 0xed.toByte()) + body,
             sourceLatitude = null,
             sourceLongitude = null,
         )

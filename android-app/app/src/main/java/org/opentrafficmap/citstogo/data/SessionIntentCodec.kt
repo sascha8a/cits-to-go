@@ -42,7 +42,7 @@ import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.EXTRA_SRE
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.EXTRA_SREM_PROFILE
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.EXTRA_SREM_REGION
 import org.opentrafficmap.citstogo.transport.ConnectionMode
-import org.opentrafficmap.citstogo.cam.StationType
+import org.opentrafficmap.citstogo.protocol.StationType
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
 
 /** Android launch boundary only. No Intent or serialized feature data in the engine or ViewModels. */

@@ -1,6 +1,6 @@
 package org.opentrafficmap.citstogo.denm
 
-import org.opentrafficmap.citstogo.cam.UperBitWriter
+import org.opentrafficmap.citstogo.protocol.uper.UperBitWriter
 import org.opentrafficmap.citstogo.denm.DenmTermination.Negation
 
 /** Synthetic DENM PDUs for the decoder and map tests. */

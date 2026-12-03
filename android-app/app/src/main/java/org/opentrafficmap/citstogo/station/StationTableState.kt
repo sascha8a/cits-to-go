@@ -5,6 +5,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.json.JSONObject
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 enum class StationColumnKind {
     Text,

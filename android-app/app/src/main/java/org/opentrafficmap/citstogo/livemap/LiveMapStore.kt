@@ -7,9 +7,10 @@ import org.opentrafficmap.citstogo.cam.ReceivedCam
 import org.opentrafficmap.citstogo.denm.DeltaPosition
 import org.opentrafficmap.citstogo.denm.DenmDecoder
 import org.opentrafficmap.citstogo.denm.ReceivedDenm
-import org.opentrafficmap.citstogo.intersection.IntersectionDecodeException
-import org.opentrafficmap.citstogo.intersection.ItsPacket
+import org.opentrafficmap.citstogo.protocol.uper.UperDecodeException
+import org.opentrafficmap.citstogo.protocol.ItsPacket
 import org.opentrafficmap.citstogo.protocol.ItsTime
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 /** The latest CAM of a station in transmitted units, received at [receivedAtMs] phone time. */
 data class LiveMapStation(
@@ -107,11 +108,11 @@ class LiveMapStore {
     fun accept(packet: ItsPacket, receivedAtMs: Long, capturedAtMs: Long) {
         try {
             when (packet.messageId) {
-                CamDecoder.MESSAGE_ID_CAM -> CamDecoder.decode(packet)?.let { accept(it, receivedAtMs) }
-                DenmDecoder.MESSAGE_ID_DENM ->
+                ItsPacketType.CAM.messageId -> CamDecoder.decode(packet)?.let { accept(it, receivedAtMs) }
+                ItsPacketType.DENM.messageId ->
                     DenmDecoder.decode(packet)?.let { accept(it, receivedAtMs, capturedAtMs) }
             }
-        } catch (_: IntersectionDecodeException) {
+        } catch (_: UperDecodeException) {
             // A malformed message is dropped on its own.
         }
     }

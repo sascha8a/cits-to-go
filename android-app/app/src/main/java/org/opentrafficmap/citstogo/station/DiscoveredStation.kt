@@ -1,6 +1,7 @@
 package org.opentrafficmap.citstogo.station
 
 import java.io.Serializable
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 /** Aggregated observations of one station, keyed by MAC address. Timestamps are epoch ms; 0 means never seen. */
 data class DiscoveredStation(

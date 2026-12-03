@@ -9,11 +9,15 @@ import org.junit.Test
 import org.opentrafficmap.citstogo.cam.CamIdentity
 import org.opentrafficmap.citstogo.cam.CamPosition
 import org.opentrafficmap.citstogo.cam.ItsG5FrameBuilder
-import org.opentrafficmap.citstogo.cam.StationType
+import org.opentrafficmap.citstogo.protocol.StationType
 import org.opentrafficmap.citstogo.packet.Tshark
 import org.opentrafficmap.citstogo.srem.SremPosition
 import org.opentrafficmap.citstogo.srem.SremProfile
 import org.opentrafficmap.citstogo.srem.SremRequest
+import org.opentrafficmap.citstogo.protocol.ItsFrameExtractor
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
+import org.opentrafficmap.citstogo.protocol.GeoNetworkingSource
+import org.opentrafficmap.citstogo.protocol.ItsExtractionResult
 
 class ItsFrameExtractorTest {
     private val camIdentity = CamIdentity(stationId = 0x0102_0304, macAddress = byteArrayOf(0x02, 1, 2, 3, 4, 5))
@@ -41,7 +45,7 @@ class ItsFrameExtractorTest {
         assertTrue(packet.geonetworkingSecured)
         assertEquals(MapSpatDecoder.BTP_PORT_SPATEM, packet.destinationPort)
         assertEquals(2, packet.protocolVersion)
-        assertEquals(MapSpatDecoder.MESSAGE_ID_SPATEM, packet.messageId)
+        assertEquals(ItsPacketType.SPATEM.messageId, packet.messageId)
         assertEquals(121, packet.payload.size)
         assertEquals(IntersectionKey(43, 40103), MapSpatDecoder.decodeSpat(packet, 1_000L).single().key)
     }
@@ -56,7 +60,7 @@ class ItsFrameExtractorTest {
         assertTrue(packet.geonetworkingSecured)
         assertEquals(MapSpatDecoder.BTP_PORT_MAPEM, packet.destinationPort)
         assertEquals(2, packet.protocolVersion)
-        assertEquals(MapSpatDecoder.MESSAGE_ID_MAPEM, packet.messageId)
+        assertEquals(ItsPacketType.MAPEM.messageId, packet.messageId)
         assertEquals(1385, packet.payload.size)
         assertEquals(IntersectionKey(43, 40200), map.key)
         assertEquals("Bahnhofstr. - 8. Mai Str.", map.name)
@@ -155,7 +159,7 @@ class ItsFrameExtractorTest {
         assertFalse(packet.geonetworkingSecured)
         assertEquals(MapSpatDecoder.BTP_PORT_SPATEM, packet.destinationPort)
         assertEquals(2, packet.protocolVersion)
-        assertEquals(MapSpatDecoder.MESSAGE_ID_SPATEM, packet.messageId)
+        assertEquals(ItsPacketType.SPATEM.messageId, packet.messageId)
         assertEquals(6, packet.payload.size)
     }
 
@@ -396,7 +400,7 @@ class ItsFrameExtractorTest {
         val packet = (result as ItsExtractionResult.Success).packet
         assertTrue(packet.geonetworkingSecured)
         assertEquals(MapSpatDecoder.BTP_PORT_SPATEM, packet.destinationPort)
-        assertEquals(MapSpatDecoder.MESSAGE_ID_SPATEM, packet.messageId)
+        assertEquals(ItsPacketType.SPATEM.messageId, packet.messageId)
         assertArrayEquals(expected.payload, packet.payload)
     }
 

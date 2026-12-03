@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.intersection.*
+import org.opentrafficmap.citstogo.protocol.ItsPacket
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 import org.opentrafficmap.citstogo.srem.*
 
 /** Coordinator-confined request tracking. A transport replacement cannot inherit pending requests. */
@@ -46,7 +48,7 @@ internal class SremController(
 
     fun observe(its: ItsPacket) {
         try {
-            if (its.messageId == SsemDecoder.MESSAGE_ID_SSEM) {
+            if (its.messageId == ItsPacketType.SSEM.messageId) {
                 SsemDecoder.decode(its, nowMs()).forEach(::handleSsemStatus)
             }
         } catch (_: Exception) { /* Unsupported optional SSEM branches must not affect capture. */ }

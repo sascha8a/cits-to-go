@@ -3,7 +3,7 @@ package org.opentrafficmap.citstogo.packet
 import org.opentrafficmap.citstogo.cam.CamIdentity
 import org.opentrafficmap.citstogo.cam.CamPosition
 import org.opentrafficmap.citstogo.cam.ItsG5FrameBuilder
-import org.opentrafficmap.citstogo.cam.StationType
+import org.opentrafficmap.citstogo.protocol.StationType
 
 /** Complete ITS-G5 frames around ITS PDUs from decoder tests. */
 internal object TestFrames {

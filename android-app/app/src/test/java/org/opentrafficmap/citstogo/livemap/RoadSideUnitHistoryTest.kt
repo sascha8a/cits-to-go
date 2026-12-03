@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.opentrafficmap.citstogo.station.DiscoveredStation
-import org.opentrafficmap.citstogo.station.ItsPacketType
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 class RoadSideUnitHistoryTest {
     private val nowMs = 1_785_242_510_000L

@@ -2,7 +2,9 @@ package org.opentrafficmap.citstogo.intersection
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.opentrafficmap.citstogo.cam.UperBitWriter
+import org.opentrafficmap.citstogo.protocol.ItsPacket
+import org.opentrafficmap.citstogo.protocol.ItsPacketType
+import org.opentrafficmap.citstogo.protocol.uper.UperBitWriter
 
 class SsemDecoderTest {
     @Test
@@ -10,7 +12,7 @@ class SsemDecoderTest {
         val packet = ItsPacket(
             destinationPort = SsemDecoder.BTP_PORT_SSEM,
             protocolVersion = 2,
-            messageId = SsemDecoder.MESSAGE_ID_SSEM,
+            messageId = ItsPacketType.SSEM.messageId,
             stationId = 0x0000_002a,
             bodyOffset = 6,
             payload = byteArrayOf(2, 10, 0, 0, 0, 42) + minimalSsemPayload(),
