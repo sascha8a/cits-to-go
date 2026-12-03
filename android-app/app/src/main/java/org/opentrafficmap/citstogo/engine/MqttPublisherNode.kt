@@ -8,7 +8,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.opentrafficmap.citstogo.data.BrokerPhase
+import org.opentrafficmap.citstogo.data.OverflowPolicy
+import org.opentrafficmap.citstogo.data.PipelineNodeId
+import org.opentrafficmap.citstogo.data.PipelineNodeState
 import org.opentrafficmap.citstogo.data.PublisherState
+import org.opentrafficmap.citstogo.data.QueueGauge
+import org.opentrafficmap.citstogo.data.QueueName
 import org.opentrafficmap.citstogo.mqtt.MiniMqttClient
 import org.opentrafficmap.citstogo.mqtt.MqttSpool
 
@@ -21,9 +26,11 @@ internal class MqttPublisherNode(
     private val appVersion: String,
     private val elapsedMs: () -> Long,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : FrameSink, Closeable {
+    private val spoolCapacity: Int = MqttSpool.MAX_RECORDS.toInt(),
+) : FrameSink, NodeProbe, Closeable {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]) + dispatcher)
-    private val queue = Channel<EngineFrame>(4096)
+    private val queue = Channel<EngineFrame>(INGRESS_CAPACITY)
+    private val meter = QueueMeter(QueueName.MqttIngress, INGRESS_CAPACITY, OverflowPolicy.DropNewest)
     private val config = AtomicReference<MqttConfiguration?>()
     private val client = AtomicReference<MiniMqttClient?>()
     private val published = AtomicLong()
@@ -35,6 +42,7 @@ internal class MqttPublisherNode(
     @Volatile private var spoolDropped = spool.capacityDrops()
     private val spoolWorker = scope.launch {
         for (frame in queue) {
+            meter.dequeued()
             try {
                 spool.append(frame.packet.payload)
                 queued = spool.pendingCount()
@@ -122,11 +130,19 @@ internal class MqttPublisherNode(
         if (previousClient != null) scope.launch { previousClient.abandon() }
     }
     override fun offer(frame: EngineFrame) {
-        if (config.get() != null && !queue.trySend(frame).isSuccess) dropped.incrementAndGet()
+        if (config.get() == null) return
+        if (queue.trySend(frame).isSuccess) meter.enqueued() else dropped.incrementAndGet()
     }
     fun state(): PublisherState {
         val connection = broker.value
         return PublisherState(connection.phase, published.get(), queued, dropped.get() + spoolDropped, spoolError ?: connection.error)
+    }
+    override fun probe(): PipelineNodeState {
+        val connection = broker.value
+        val backlog = queued.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val spoolGauge = QueueGauge(QueueName.MqttSpool, backlog, spoolCapacity, policy = OverflowPolicy.EvictOldest)
+        return PipelineNodeState(PipelineNodeId.Mqtt, connection.phase, accepted = meter.accepted(), emitted = published.get(),
+            dropped = dropped.get() + spoolDropped, queues = listOf(meter.sample(), spoolGauge), error = spoolError ?: connection.error)
     }
     override fun close() {
         configure(null)
@@ -137,5 +153,9 @@ internal class MqttPublisherNode(
         runBlocking { spoolWorker.join(); networkWorker.join() }
         spool.close()
         scope.cancel()
+    }
+
+    private companion object {
+        const val INGRESS_CAPACITY = 4096
     }
 }

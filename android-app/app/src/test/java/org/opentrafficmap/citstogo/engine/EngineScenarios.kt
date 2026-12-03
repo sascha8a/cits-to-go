@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.opentrafficmap.citstogo.data.BrokerPhase
+import org.opentrafficmap.citstogo.data.OverflowPolicy
 import org.opentrafficmap.citstogo.data.WriterPhase
 import org.opentrafficmap.citstogo.transport.CtgByteTransport
 import org.opentrafficmap.citstogo.pcap.PcapReader
@@ -45,11 +46,19 @@ internal object EngineScenarios {
         check(recorded.size == 4 && published.size == 4)
         graph.deactivate()
         check(!graph.emit(frame(3, replay)))
+        val flow = graph.flow()
+        check(flow.toObservations == observed.size.toLong() && observed.size == 4 && flow.toRecorder == 4L && flow.toPublisher == 4L)
+        check(flow.transmitted == 1L && flow.rejected == 2L)
+        check(flow.activeSource == null && !flow.routesRecorder && !flow.routesPublisher)
+        graph.activate(replay)
+        check(graph.flow().activeSource == FrameSource.PCAP && !graph.flow().routesRecorder)
+        graph.activate(usb)
+        check(graph.flow().routesRecorder && graph.flow().routesPublisher)
     }
 
     fun overflow() {
         for (dropOldest in listOf(true, false)) {
-            val mailbox = FrameMailbox(2, dropOldest)
+            val mailbox = FrameMailbox(2, if (dropOldest) OverflowPolicy.DropOldest else OverflowPolicy.DropNewest)
             check(mailbox.offer(frame(1)))
             check(mailbox.offer(frame(2)))
             check(mailbox.offer(frame(3)) == dropOldest)
@@ -58,6 +67,30 @@ internal object EngineScenarios {
             check(mailbox.poll()!!.packet.sequence == if (dropOldest) 3L else 2L)
             check(mailbox.poll() == null)
         }
+    }
+
+    fun mailboxGauge() {
+        val mailbox = FrameMailbox(4, OverflowPolicy.DropOldest)
+        for (n in 1L..3L) check(mailbox.offer(frame(n)))
+        mailbox.poll()
+        check(mailbox.size() == 2 && mailbox.accepted() == 3L)
+        val gauge = mailbox.sample(nowMs = 1_700_000_000_250L)
+        check(gauge.depth == 2 && gauge.highWater == 3 && gauge.capacity == 4)
+        check(gauge.oldestAgeMs == 250L && gauge.policy == OverflowPolicy.DropOldest)
+        check(mailbox.sample(1_700_000_000_250L).highWater == 2)
+        mailbox.discard()
+        check(mailbox.sample(0).oldestAgeMs == null)
+    }
+
+    fun recorderProbeConservesFrames() = runBlocking {
+        val node = RecorderNode(this, { ByteArrayOutputStream() }, { _, error -> error(error) })
+        for (n in 1L..20L) node.offer(frame(n))
+        node.close()
+        val probe = node.probe()
+        check(probe.id == org.opentrafficmap.citstogo.data.PipelineNodeId.Recorder)
+        check(probe.accepted + probe.dropped == 20L)
+        check(probe.accepted == probe.emitted + probe.queues.single().depth)
+        check(probe.queues.single().depth == 0 && probe.phase == WriterPhase.Stopped)
     }
 
     fun recordingAndReplay() = runBlocking {
@@ -283,6 +316,8 @@ internal object EngineScenarios {
 fun main() {
     val cases = listOf("routing and generation fencing" to EngineScenarios::routing,
         "bounded queue overflow and ordering" to EngineScenarios::overflow,
+        "mailbox depth, high-water and head age" to EngineScenarios::mailboxGauge,
+        "recorder probe conserves frames" to EngineScenarios::recorderProbeConservesFrames,
         "recorder drain, PCAP round trip and replay EOF" to EngineScenarios::recordingAndReplay,
         "recorder failure" to EngineScenarios::recorderFailure,
         "recorder replacement during finalization" to EngineScenarios::recorderReplacementWaitsForFinalization,

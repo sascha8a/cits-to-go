@@ -35,7 +35,7 @@ class BleGattSerial(private val context: Context) : CtgByteTransport {
     private var firstWriteCompleted = false
     private val bluetoothManager = context.getSystemService(BluetoothManager::class.java)
     private val adapter = bluetoothManager.adapter ?: throw IOException("Bluetooth is not supported")
-    private val incoming = LinkedBlockingQueue<ByteArray>(512)
+    private val incoming = LinkedBlockingQueue<ByteArray>(INCOMING_CAPACITY)
     private val gattLock = Any()
     private val writeLock = Any()
     private val connectError = AtomicReference<String?>(null)
@@ -431,6 +431,8 @@ class BleGattSerial(private val context: Context) : CtgByteTransport {
         val TX_UUID: UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
         private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private const val PREFERRED_MTU = 517
+        /** On overflow the link is dropped rather than losing CTG framing; see receiveNotification. */
+        const val INCOMING_CAPACITY = 512
         private val DISCONNECTED = ByteArray(0)
     }
 }

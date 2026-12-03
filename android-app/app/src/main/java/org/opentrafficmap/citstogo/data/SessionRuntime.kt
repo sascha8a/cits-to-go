@@ -45,7 +45,9 @@ data class TransmissionState(
     val camEnabled get() = cam != CamPhase.Disabled
 }
 
-enum class CamPhase { Disabled, AwaitingLocation, Broadcasting }
+enum class CamPhase(override val status: NodeStatus) : NodePhase {
+    Disabled(NodeStatus.Idle), AwaitingLocation(NodeStatus.Starting), Broadcasting(NodeStatus.Running),
+}
 
 enum class SremPhase {
     Idle, Queued, Transmitted, Acknowledged, Processing, WatchOtherTraffic,

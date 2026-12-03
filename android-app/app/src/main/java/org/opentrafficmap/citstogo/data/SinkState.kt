@@ -1,6 +1,9 @@
 package org.opentrafficmap.citstogo.data
 
-enum class WriterPhase { Opening, Recording, Finalizing, Stopped, Failed }
+enum class WriterPhase(override val status: NodeStatus) : NodePhase {
+    Opening(NodeStatus.Starting), Recording(NodeStatus.Running), Finalizing(NodeStatus.Running),
+    Stopped(NodeStatus.Idle), Failed(NodeStatus.Failed),
+}
 
 data class RecorderState(
     val phase: WriterPhase = WriterPhase.Stopped,
@@ -21,7 +24,10 @@ data class RecordingState(
     val canStop get() = armed || currentWriter?.active == true
 }
 
-enum class BrokerPhase { Disabled, Connecting, Connected, Reconnecting }
+enum class BrokerPhase(override val status: NodeStatus) : NodePhase {
+    Disabled(NodeStatus.Idle), Connecting(NodeStatus.Starting), Connected(NodeStatus.Running),
+    Reconnecting(NodeStatus.Degraded),
+}
 enum class ForwardingPolicy { Disabled, Live, Replay }
 
 data class PublisherState(

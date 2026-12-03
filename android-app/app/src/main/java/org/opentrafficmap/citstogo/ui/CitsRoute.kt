@@ -23,6 +23,8 @@ import org.opentrafficmap.citstogo.ui.intersection.IntersectionViewPage
 import org.opentrafficmap.citstogo.ui.logs.LogsRoute
 import org.opentrafficmap.citstogo.ui.logs.LogsViewModel
 import org.opentrafficmap.citstogo.ui.map.MapPage
+import org.opentrafficmap.citstogo.ui.pipeline.PipelinePage
+import org.opentrafficmap.citstogo.ui.pipeline.PipelineViewModel
 import org.opentrafficmap.citstogo.ui.settings.SettingsPage
 import org.opentrafficmap.citstogo.ui.theme.resolveDarkTheme
 import org.opentrafficmap.citstogo.station.DiscoveredStation
@@ -51,6 +53,7 @@ internal fun CitsRoute(
     enrollment: EnrollmentViewModel,
     firmware: FirmwareViewModel,
     logs: LogsViewModel,
+    pipeline: PipelineViewModel,
     platform: MainScreenPlatform,
 ) {
     val chrome by model.chrome.collectAsStateWithLifecycle()
@@ -96,6 +99,7 @@ internal fun CitsRoute(
                 AppPage.Flashing -> FlashingRoute(model, firmware, platform)
                 AppPage.Settings -> SettingsRoute(model, enrollment, platform)
                 AppPage.Debug -> DebugRoute(model)
+                AppPage.PacketFlow -> PacketFlowRoute(pipeline)
                 AppPage.About -> AboutPage()
                 AppPage.Logs -> LogsRoute(logs, modifier)
             }
@@ -237,4 +241,10 @@ private fun DebugRoute(model: MainViewModel) {
     val runtime by model.runtime.collectAsStateWithLifecycle()
     val mode by model.connectionMode.collectAsStateWithLifecycle()
     DebugPage(status = runtime, connectionMode = mode)
+}
+
+@Composable
+private fun PacketFlowRoute(pipeline: PipelineViewModel) {
+    val state by pipeline.state.collectAsStateWithLifecycle()
+    PipelinePage(state)
 }

@@ -48,6 +48,7 @@ import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
 import org.opentrafficmap.citstogo.ui.logs.LogsViewModel
 import org.opentrafficmap.citstogo.ui.MainScreenPlatform
 import org.opentrafficmap.citstogo.ui.MainViewModel
+import org.opentrafficmap.citstogo.ui.pipeline.PipelineViewModel
 import org.opentrafficmap.citstogo.ui.UsbAction
 import org.opentrafficmap.citstogo.ui.UsbPermissionViewModel
 import org.opentrafficmap.citstogo.util.parcelableExtra
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     private val logs: LogsViewModel by viewModels()
     private val usbGrants: UsbPermissionViewModel by viewModels()
     private val model: MainViewModel by viewModels { MainViewModel.factory(app.sessions, app.settings) }
+    private val pipeline: PipelineViewModel by viewModels { PipelineViewModel.factory(app.sessions) }
     private val usbManager by lazy { getSystemService(UsbManager::class.java) }
     private val locationManager by lazy { getSystemService(LocationManager::class.java) }
     private val sensorManager by lazy { getSystemService(SensorManager::class.java) }
@@ -166,7 +168,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         }
         firmware.deviceChanged(connectedEsp32())
         observePlatformState()
-        setContent { CitsRoute(model, enrollment, firmware, logs, this) }
+        setContent { CitsRoute(model, enrollment, firmware, logs, pipeline, this) }
     }
 
     private fun observePlatformState() {

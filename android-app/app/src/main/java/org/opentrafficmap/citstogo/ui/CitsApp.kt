@@ -137,5 +137,8 @@ internal fun CitsApp(
 }
 
 @Composable
-private fun pageTitle(page: AppPage): String =
-    if (page == AppPage.Logs) stringResource(R.string.logs_title) else page.title
+private fun pageTitle(page: AppPage): String = when (page) {
+    AppPage.Logs -> stringResource(R.string.logs_title)
+    AppPage.PacketFlow -> stringResource(R.string.page_packet_flow)
+    else -> page.title
+}

@@ -1,4 +1,4 @@
-# Android engine — implementation notes (2.64.0)
+# Android engine — implementation notes (2.65.0)
 
 Refactor of repository snapshot `70260accbe1c328c4ba7fa8e838192acb66cfed7`, based on the supplied Android engine proposal. The existing app module, Compose screens, CTG wire protocol, radio adapters, ITS codecs, MQTT topics, and persisted preference/spool formats remain in place. No firmware or non-Android source was changed.
 
@@ -44,6 +44,8 @@ flowchart TD
 | `engine/MqttPublisherNode` | Independently supervised spool and network workers, bounded enqueue, retry/backoff, client ownership and error/counter state. |
 | `engine/CamController`, `SremController` | Own CAM scheduling/location state and SREM request/response lifecycle. Both hand off through the coordinator's connection-scoped, approval-checked TX path. |
 | `engine/HostPolicy`, `service/ForegroundResources` | Derive and apply foreground service type, wake lock, and service retention. Finalizing recording can keep the service alive after the source stops. |
+| `engine/NodeProbe`, `QueueMeter`, `PipelineAssembler`, `data/PipelineState` | Each node reports a `PipelineNodeState` (phase, accepted/emitted/dropped, queue gauges). `QueueMeter` counts depth and the high-water mark for Channels, which cannot report their size. The pure `PipelineAssembler` maps the sampled probes, graph flow counts and firmware statistics onto the fixed topology that `SessionSnapshot.pipeline` publishes. The decoder and stores run synchronously after the mailbox, so they are reported as *stages* of the Observations node, not as graph nodes: `StageMeter` records calls, failures and `System.nanoTime` cost per step on the coordinator, and `ObservationMetrics` adds per-ITS-message-type counts. |
+| `ui/pipeline/PipelineViewModel`, `PipelineRateTracker`, `PipelinePage` | The Packet Flow page. Rates come from differences between snapshot counters over a 3 s window in the ViewModel. Collection stops 5 s after the page leaves the screen. |
 | `engine/ObservationDecoder`, `ObservationStoreNodes` | Decode once, deliver typed observations independently to station, intersection and map stores. |
 | `data/SessionRepository` | Application-owned read-only session StateFlow, feature-specific flows and command API; rejects updates from a replaced service owner. |
 | `data/SessionIntentCodec` | Android Intent adapter for service launch; no Intent or broadcast-based feature state in the ViewModel. |
@@ -66,6 +68,8 @@ An `EngineFrame` contains a `SourceSession` generation/source, the original `Cit
 | MQTT ingress | 4096 | Drop newest and count; disk spool worker is separate from network worker. Accepted frames drain to disk on host teardown. |
 | Durable MQTT spool | 50,000 records / 32 MiB pending | Evict oldest on capacity limits and periodically reclaim the consumed file prefix even when offline. Acknowledgments remain valid across eviction and compaction. |
 
+Each queue's overflow behaviour is a typed `OverflowPolicy` and is reported in its `QueueGauge`.
+
 Graph counters count received frames before observation overflow. The CTG sequence tracker resets per source generation. Transmitted frames are counted by the control plane, not as received frames. Re-recorded absolute timestamps are preserved; relative firmware timestamps retain existing wrap-aware conversion. MQTT remains QoS 0 with the existing durable, shared spool semantics; a successful socket flush is not a broker delivery acknowledgment. Replay publishing may leave a pending spool at EOF for a later enabled session.
 
 ## Lifecycle and user intent
@@ -84,6 +88,7 @@ Graph counters count received frames before observation overflow. The CTG sequen
 - `SessionRuntime` separates source lifecycle, recording, publisher state, capture metrics, TX and SREM. An armed destination, a current recorder and prior writers still finalizing can coexist. MQTT forwarding policy, broker connection, and durable backlog are separate fields.
 - Worker phases are observable through read-only `StateFlow` values. Recorder, broker and CAM phase changes wake the coordinator to publish. One-shot outcomes that change routing, such as a transport ready event or replay EOF, still go through explicit callbacks with ownership checks. A conflated flow is not used as a queue of events.
 - Each commit reads the authoritative source and its current worker identities on the coordinator before publishing a single repository snapshot. Packet counters and feature data are sampled or batched. Compose renders from the typed snapshot without parsing display labels.
+- Node probes are read only at publish time, at the existing at most 100 ms / 2 s cadence, never per packet. Sampling a queue starts a new high-water window. The pipeline snapshot lives beside `SessionRuntime`, not inside it, because its sample time changes on every commit and would defeat runtime de-duplication. Phase enums implement `NodePhase`, so each one declares its common `NodeStatus` once.
 
 ## Deliberate scope and follow-up validation
 

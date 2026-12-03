@@ -49,6 +49,8 @@ data class SessionSnapshot(
     val intersections: List<IntersectionSnapshot> = emptyList(),
     val map: LiveMapSnapshot? = null,
     val logLine: String = "",
+    /** Kept beside, not inside, [runtime]: its sample time changes every commit and would defeat runtime de-duplication. */
+    val pipeline: PipelineSnapshot = PipelineSnapshot(),
 )
 
 interface FeatureRepository {

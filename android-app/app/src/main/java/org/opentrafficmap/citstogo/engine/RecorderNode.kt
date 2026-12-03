@@ -12,6 +12,10 @@ import org.opentrafficmap.citstogo.pcap.PcapWriter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.opentrafficmap.citstogo.data.OverflowPolicy
+import org.opentrafficmap.citstogo.data.PipelineNodeId
+import org.opentrafficmap.citstogo.data.PipelineNodeState
+import org.opentrafficmap.citstogo.data.QueueName
 import org.opentrafficmap.citstogo.data.RecorderState
 import org.opentrafficmap.citstogo.data.WriterPhase
 
@@ -23,9 +27,10 @@ internal class RecorderNode(
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
     capacity: Int = 1024,
     previousFinalization: Job? = null,
-) : FrameSink, Closeable {
+) : FrameSink, NodeProbe, Closeable {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]) + dispatcher)
     private val queue = Channel<EngineFrame>(capacity)
+    private val meter = QueueMeter(QueueName.RecorderChannel, capacity, OverflowPolicy.DropNewest)
     private val written = AtomicLong()
     private val dropped = AtomicLong()
     private val lifecycle = MutableStateFlow(WriterPhase.Opening)
@@ -47,6 +52,7 @@ internal class RecorderNode(
                         }
                         if (result == null) { writer.flush(); continue }
                         val frame = result.getOrNull() ?: break
+                        meter.dequeued()
                         if (frame.direction == FrameDirection.TRANSMITTED) {
                             writer.writeRawPacket(frame.packet.payload, frame.observedAtMs * 1_000)
                         } else {
@@ -63,14 +69,18 @@ internal class RecorderNode(
             error = "PCAP recording failed: ${e.message ?: e.javaClass.simpleName}"
             lifecycle.value = WriterPhase.Failed
             queue.close()
-            while (queue.tryReceive().isSuccess) dropped.incrementAndGet()
+            while (queue.tryReceive().isSuccess) { meter.dequeued(); dropped.incrementAndGet() }
             onFailure(this@RecorderNode, error!!)
         } finally { if (error == null) lifecycle.value = WriterPhase.Stopped }
     }
     init { worker.invokeOnCompletion { scope.cancel() } }
 
-    override fun offer(frame: EngineFrame) { if (!queue.trySend(frame).isSuccess) dropped.incrementAndGet() }
+    override fun offer(frame: EngineFrame) {
+        if (queue.trySend(frame).isSuccess) meter.enqueued() else dropped.incrementAndGet()
+    }
     fun state() = RecorderState(phase.value, written.get(), dropped.get(), error)
+    override fun probe() = PipelineNodeState(PipelineNodeId.Recorder, phase.value,
+        accepted = meter.accepted(), emitted = written.get(), dropped = dropped.get(), queues = listOf(meter.sample()), error = error)
     fun finish(): Job {
         lifecycle.update { if (it == WriterPhase.Recording || it == WriterPhase.Opening) WriterPhase.Finalizing else it }
         queue.close()

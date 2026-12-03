@@ -40,4 +40,24 @@ class MainActivityNavigationTest {
             app.settings.notifyAppUpdate = notifyAppUpdate
         }
     }
+
+    @Test
+    fun packetFlowPageOpensFromDrawer() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as CitsApplication
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val notifyAppUpdate = app.settings.notifyAppUpdate
+        app.settings.notifyAppUpdate = false
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                compose.onNodeWithContentDescription("Open navigation menu").performClick()
+                compose.onNodeWithText("Packet Flow").performClick()
+                compose.onNodeWithText("Receive path").assertIsDisplayed()
+            }
+        } finally {
+            app.settings.notifyAppUpdate = notifyAppUpdate
+        }
+    }
 }

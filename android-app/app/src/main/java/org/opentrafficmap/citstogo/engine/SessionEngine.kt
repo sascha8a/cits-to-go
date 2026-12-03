@@ -57,7 +57,7 @@ internal class SessionEngine(
     private var publisher: MqttPublisherNode? = null
     private var publisherStartupError: String? = null
     private var stopObservingMqttEnabled: (() -> Unit)? = null
-    private val observationMailbox = FrameMailbox(4096, dropOldest = true)
+    private val observationMailbox = FrameMailbox(4096, OverflowPolicy.DropOldest)
     private val observationScheduled = AtomicBoolean(false)
     private val graph = FrameGraph(FrameSink { frame ->
         observationMailbox.offer(frame)
@@ -121,6 +121,10 @@ internal class SessionEngine(
         phase.collect { handler.post { if (!destroyed && ownsNode()) publishStatus(null) } }
     }
     private var replayPackets = 0L
+    private var observationsProcessed = 0L
+    /** Stale-generation frames and decode/store failures: accepted by the mailbox but never processed. */
+    private var observationsDiscarded = 0L
+    private val observationMetrics = ObservationMetrics()
     private var discoveredDevices = 0L
     private var protocolErrors = 0L
     private var txRequested = 0L
@@ -513,9 +517,14 @@ internal class SessionEngine(
         for (i in 0 until limit) {
             val frame = observationMailbox.poll() ?: break
             if (frame.session == activeSession && !destroyed) {
-                try { handlePacket(frame) }
-                catch (e: Exception) { handleProtocolError("Observation processing failed: ${e.message}") }
-            }
+                try {
+                    handlePacket(frame)
+                    observationsProcessed += 1
+                } catch (e: Exception) {
+                    observationsDiscarded += 1
+                    handleProtocolError("Observation processing failed: ${e.message}")
+                }
+            } else observationsDiscarded += 1
         }
         observationScheduled.set(false)
         if (!observationMailbox.isEmpty()) scheduleObservationDrain()
@@ -526,8 +535,11 @@ internal class SessionEngine(
         publishStatus(null)
     }
 
-    private fun handlePacket(frame: EngineFrame) {
-        val observation = ObservationDecoder.decode(frame)
+    private fun handlePacket(frame: EngineFrame) = observationMetrics.frame.measure { processObservation(frame) }
+
+    private fun processObservation(frame: EngineFrame) {
+        val observation = observationMetrics.decoder.measure { ObservationDecoder.decode(frame) }
+        observationMetrics.countMessage(observation.station.packetType)
         val mac = observation.mac
         if (mac != null) {
             if (discoveredMacAddresses.add(mac)) {
@@ -537,10 +549,10 @@ internal class SessionEngine(
             }
         }
         // Isolate feature failures: no bad station or map record can suppress a sibling store.
-        consumeObservation("Station") { stationStore.accept(observation) }
-        consumeObservation("Intersection") { intersectionStore.accept(observation) }
-        consumeObservation("Map") { liveMapStore.accept(observation) }
-        observation.its?.let(srem::observe)
+        consumeObservation("Station", observationMetrics.stations) { stationStore.accept(observation) }
+        consumeObservation("Intersection", observationMetrics.intersections) { intersectionStore.accept(observation) }
+        consumeObservation("Map", observationMetrics.map) { liveMapStore.accept(observation) }
+        observation.its?.let { its -> observationMetrics.srem.measure { srem.observe(its) } }
         lastPacketSummary = observation.summary
         if (shouldPublishPacketStatus()) publishStatus("Packet ${observation.summary}")
     }
@@ -615,8 +627,8 @@ internal class SessionEngine(
         }
     }
 
-    private inline fun consumeObservation(node: String, consume: () -> Unit) {
-        try { consume() }
+    private inline fun consumeObservation(node: String, meter: StageMeter, consume: () -> Unit) {
+        try { meter.measure(consume) }
         catch (e: Exception) { handleProtocolError("$node store failed: ${e.message}") }
     }
 
@@ -840,6 +852,8 @@ internal class SessionEngine(
         refreshIntersectionSnapshots()
         val publisherState = publisher?.state() ?: PublisherState(error = publisherStartupError)
         val graphState = graph.stats()
+        val bleDiagnostics = transports.bluetoothDiagnostics(connection?.connectedTransport)
+        val txState = TransmissionState(txRequested, txSuccessful, txFailed, cam.phase.value, camSent, lastTxSummary)
         val runtime = SessionRuntime(
             source = sources.state.value,
             recording = recordingState(),
@@ -849,17 +863,41 @@ internal class SessionEngine(
                 truncated = graphState.truncated, transportDropped = graphState.gaps,
                 observationDropped = observationMailbox.dropped(), protocolErrors = protocolErrors,
                 discoveredDevices = discoveredDevices, firmwareStatistics = firmwareStatistics,
-                bleDebugParameters = transports.bluetoothDiagnostics(connection?.connectedTransport),
+                bleDebugParameters = bleDiagnostics,
                 intersectionDiagnostics = intersectionStore.diagnostics(), lastPacketSummary = lastPacketSummary,
             ),
-            tx = TransmissionState(txRequested, txSuccessful, txFailed, cam.phase.value, camSent, lastTxSummary),
+            tx = txState,
             srem = srem.state.value, lastError = lastError, nodeId = mqtt.nodeId,
             transportClosing = closingConnection?.isCompleted == false,
         )
         if (shouldPublishStations()) cachedStations = stationStore.snapshot()
         if (liveMapSnapshotDue()) cachedMap = liveMapStore.snapshot(System.currentTimeMillis())
-        repository.publish(this, SessionSnapshot(runtime, cachedStations, intersectionSnapshots, cachedMap, lastLog))
+        val pipeline = pipelineSnapshot(graphState, bleDiagnostics?.queuedNotifications, txState)
+        repository.publish(this, SessionSnapshot(runtime, cachedStations, intersectionSnapshots, cachedMap, lastLog, pipeline))
     }
+
+    /** Samples every node probe once per status commit; never per packet. */
+    private fun pipelineSnapshot(graphState: GraphStats, bleQueued: Int?, txState: TransmissionState) = PipelineAssembler.assemble(
+        PipelineInputs(
+            sampledAtElapsedMs = SystemClock.elapsedRealtime(),
+            source = sources.state.value,
+            graph = graphState,
+            flow = graph.flow(),
+            mailbox = observationMailbox.sample(System.currentTimeMillis()),
+            mailboxAccepted = observationMailbox.accepted(),
+            mailboxDropped = observationMailbox.dropped(),
+            observationsProcessed = observationsProcessed,
+            observationsDiscarded = observationsDiscarded,
+            observationStages = observationMetrics.stages(),
+            messages = observationMetrics.messages(),
+            firmware = firmwareStatistics,
+            bleQueuedNotifications = bleQueued,
+            recorder = (recorder ?: finalizingRecorders.lastOrNull())?.probe(),
+            publisher = publisher?.probe(),
+            tx = txState,
+            txQueue = connection?.txQueue(),
+        ),
+    )
 
     private fun refreshIntersectionSnapshots(nowMs: Long = System.currentTimeMillis()) {
         intersectionSnapshots = intersectionStore.snapshot(nowMs, INTERSECTION_MAX_AGE_MS)

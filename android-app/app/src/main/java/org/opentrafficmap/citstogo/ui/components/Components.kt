@@ -170,3 +170,18 @@ fun rememberPacketRate(packets: Long, running: Boolean): Double {
     }
     return rate
 }
+
+/** Small rounded status label, e.g. a node phase. Colours come from the caller's theme roles. */
+@Composable
+fun StatusChip(text: String, container: Color, content: Color, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier
+            .background(container, RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+        color = content,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+    )
+}

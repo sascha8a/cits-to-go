@@ -7,6 +7,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.opentrafficmap.citstogo.data.OverflowPolicy
+import org.opentrafficmap.citstogo.data.QueueGauge
+import org.opentrafficmap.citstogo.data.QueueName
 import org.opentrafficmap.citstogo.transport.CtgByteTransport
 import org.opentrafficmap.citstogo.protocol.*
 
@@ -34,7 +37,8 @@ internal class ConnectionNode(
     private val lifecycle = MutableStateFlow(AttemptPhase.Created)
     val phase = lifecycle.asStateFlow()
     private val transport = AtomicReference<CtgByteTransport?>()
-    private val tx = Channel<TxEnvelope>(64)
+    private val tx = Channel<TxEnvelope>(TX_CAPACITY)
+    private val txMeter = QueueMeter(QueueName.TxChannel, TX_CAPACITY, OverflowPolicy.Reject)
     val connectedTransport: CtgByteTransport?
         get() = transport.get().takeIf { phase.value == AttemptPhase.Ready || phase.value == AttemptPhase.Streaming }
     @Volatile var description: String? = null
@@ -94,6 +98,7 @@ internal class ConnectionNode(
         scope.launch {
             try {
                 for (request in tx) {
+                    txMeter.dequeued()
                     if (phase.value != AttemptPhase.Streaming) break
                     runInterruptible { opened.writeAll(CtgFrameEncoder.txRequest(request.requestId, request.packet), if (usb) 2_000 else 5_000) }
                 }
@@ -102,8 +107,13 @@ internal class ConnectionNode(
         }
     }
 
-    fun transmit(request: TxEnvelope): Boolean = phase.value == AttemptPhase.Streaming && tx.trySend(request).isSuccess
-    fun clearTx() { while (tx.tryReceive().isSuccess) Unit }
+    fun transmit(request: TxEnvelope): Boolean {
+        val accepted = phase.value == AttemptPhase.Streaming && tx.trySend(request).isSuccess
+        if (accepted) txMeter.enqueued()
+        return accepted
+    }
+    fun clearTx() { while (tx.tryReceive().isSuccess) txMeter.dequeued() }
+    fun txQueue(): QueueGauge = txMeter.sample()
     private fun fail(error: Exception) {
         if (lifecycle.compareAndSet(AttemptPhase.Opening, AttemptPhase.Failed) ||
             lifecycle.compareAndSet(AttemptPhase.Streaming, AttemptPhase.Failed)
@@ -112,6 +122,7 @@ internal class ConnectionNode(
     private fun invalidate(): CtgByteTransport? {
         lifecycle.value = AttemptPhase.Closed
         tx.cancel()
+        txMeter.cleared()
         val opened = transport.getAndSet(null)
         scope.cancel()
         return opened
@@ -129,5 +140,9 @@ internal class ConnectionNode(
     override fun close() {
         // Interrupts alone do not release native USB or GATT reads.
         runCatching { invalidate()?.close() }
+    }
+
+    private companion object {
+        const val TX_CAPACITY = 64
     }
 }

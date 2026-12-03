@@ -79,6 +79,7 @@ enum class AppPage(val title: String) {
     Flashing("Flashing"),
     Settings("Settings"),
     Debug("Debug"),
+    PacketFlow("Packet Flow"),
     Logs("Logs"),
     About("About"),
     ;

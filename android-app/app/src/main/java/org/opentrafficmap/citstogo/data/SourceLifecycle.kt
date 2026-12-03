@@ -6,15 +6,17 @@ import org.opentrafficmap.citstogo.transport.ConnectionMode
 
 data class CaptureIntent(val mode: ConnectionMode, val automatic: Boolean)
 
-sealed interface LinkState {
-    data object WaitingForDevice : LinkState
-    data object WaitingForPermission : LinkState
-    data class Opening(val attempt: Long) : LinkState
-    data class Connected(val attempt: Long, val description: String) : LinkState
-    data class Retry(val reason: String) : LinkState
+sealed interface LinkState : NodePhase {
+    data object WaitingForDevice : LinkState { override val status get() = NodeStatus.Starting }
+    data object WaitingForPermission : LinkState { override val status get() = NodeStatus.Starting }
+    data class Opening(val attempt: Long) : LinkState { override val status get() = NodeStatus.Starting }
+    data class Connected(val attempt: Long, val description: String) : LinkState { override val status get() = NodeStatus.Running }
+    data class Retry(val reason: String) : LinkState { override val status get() = NodeStatus.Degraded }
 }
 
-enum class ReplayPhase { Opening, Playing, Complete, Failed }
+enum class ReplayPhase(override val status: NodeStatus) : NodePhase {
+    Opening(NodeStatus.Starting), Playing(NodeStatus.Running), Complete(NodeStatus.Idle), Failed(NodeStatus.Failed),
+}
 
 sealed interface SourceState {
     data object Idle : SourceState
