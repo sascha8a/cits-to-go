@@ -2,7 +2,7 @@ package org.opentrafficmap.citstogo.ui
 
 import android.hardware.usb.UsbDevice
 import org.opentrafficmap.citstogo.ui.theme.ThemeMode
-import org.opentrafficmap.citstogo.transport.ConnectionMode
+import org.opentrafficmap.citstogo.ui.home.PacketSource
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
 import org.opentrafficmap.citstogo.data.SessionRuntime
 import org.opentrafficmap.citstogo.data.SettingsEdit
@@ -23,7 +23,7 @@ internal data class AppChromeState(
 internal data class HomeUiState(
     val devices: List<UsbDevice>,
     val selectedDeviceName: String?,
-    val connectionMode: ConnectionMode,
+    val source: PacketSource,
     val runtime: SessionRuntime,
     val vehicleProfile: SremProfile?,
     val reportsTrailer: Boolean,

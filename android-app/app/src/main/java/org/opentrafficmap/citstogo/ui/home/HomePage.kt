@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,7 +43,6 @@ import org.opentrafficmap.citstogo.util.brokerLabel
 import org.opentrafficmap.citstogo.util.recordingLabel
 import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.srem.SremProfile
-import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.ui.HomeUiState
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.R
@@ -53,7 +53,7 @@ import org.opentrafficmap.citstogo.ui.components.rememberPacketRate
 internal fun HomePage(
     state: HomeUiState,
     onSelectDevice: (String) -> Unit,
-    onConnectionModeChange: (ConnectionMode) -> Unit,
+    onSourceChange: (PacketSource) -> Unit,
     onRefresh: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -68,15 +68,15 @@ internal fun HomePage(
     val packetsPerSecond = rememberPacketRate(status.capture.packets, status.source.active)
     HomeStatusBanner(status)
     state.vehicleProfile?.let { HomeVehicleProfile(it, state.reportsTrailer, status.tx.camEnabled, onOpenVehicleProfile) }
-    Text("Connection", fontSize = 20.sp, fontWeight = FontWeight.Medium)
-    ConnectionTabs(
-        selectedMode = state.connectionMode,
+    Text(stringResource(R.string.home_source_title), fontSize = 20.sp, fontWeight = FontWeight.Medium)
+    SourceTabs(
+        selected = state.source,
         locked = status.source.active,
-        onModeChange = onConnectionModeChange,
+        onSourceChange = onSourceChange,
         onRefresh = onRefresh,
     )
-    ConnectionDeviceList(state.devices, state.selectedDeviceName, state.connectionMode, status, onSelectDevice)
-    HomeActions(status, onStart, onStop, onStartPcap, onStopPcap, onStartReplay, onStopReplay)
+    ConnectionDeviceList(state.devices, state.selectedDeviceName, state.source, status, onSelectDevice)
+    HomeActions(state.source, status, onStart, onStop, onStartPcap, onStopPcap, onStartReplay, onStopReplay)
     LocalContext.current.recordingLabel(status.recording)?.let { Text(it) }
     status.recording.writer.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     status.publisher.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -125,18 +125,18 @@ private fun HomeStatusBanner(status: SessionRuntime) {
 }
 
 @Composable
-private fun ConnectionTabs(
-    selectedMode: ConnectionMode,
+private fun SourceTabs(
+    selected: PacketSource,
     locked: Boolean,
-    onModeChange: (ConnectionMode) -> Unit,
+    onSourceChange: (PacketSource) -> Unit,
     onRefresh: () -> Unit,
 ) {
-    val buttonCount = ConnectionMode.entries.size
+    val buttonCount = PacketSource.entries.size
     SingleChoiceSegmentedButtonRow(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
     ) {
-        ConnectionMode.entries.forEachIndexed { index, mode ->
-            val isSelected = mode == selectedMode
+        PacketSource.entries.forEachIndexed { index, source ->
+            val isSelected = source == selected
             val shape: Shape = when {
                 buttonCount == 1 -> RoundedCornerShape(8.dp)
                 index == 0 -> RoundedCornerShape(8.dp, 0.dp, 0.dp, 8.dp)
@@ -146,8 +146,8 @@ private fun ConnectionTabs(
             SegmentedButton(
                 selected = isSelected,
                 onClick = {
-                    onModeChange(mode)
-                    if (mode == ConnectionMode.USB) onRefresh()
+                    onSourceChange(source)
+                    if (source == PacketSource.USB) onRefresh()
                 },
                 enabled = !locked,
                 shape = shape,
@@ -163,12 +163,28 @@ private fun ConnectionTabs(
                 ),
                 icon = {
                     Icon(
-                        imageVector = if (mode == ConnectionMode.USB) Icons.Rounded.Usb else Icons.Rounded.Bluetooth,
+                        imageVector = when (source) {
+                            PacketSource.USB -> Icons.Rounded.Usb
+                            PacketSource.BLUETOOTH -> Icons.Rounded.Bluetooth
+                            PacketSource.PCAP -> Icons.Rounded.Description
+                        },
                         contentDescription = null,
                         modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
                     )
                 },
-                label = { Text(mode.label) },
+                label = {
+                    Text(
+                        stringResource(
+                            when (source) {
+                                PacketSource.USB -> R.string.home_source_usb
+                                PacketSource.BLUETOOTH -> R.string.home_source_bluetooth
+                                PacketSource.PCAP -> R.string.home_source_pcap
+                            },
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
             )
         }
     }
@@ -178,11 +194,11 @@ private fun ConnectionTabs(
 private fun ConnectionDeviceList(
     devices: List<UsbDevice>,
     selectedDeviceName: String?,
-    connectionMode: ConnectionMode,
+    source: PacketSource,
     status: SessionRuntime,
     onSelectDevice: (String) -> Unit,
 ) {
-    if (connectionMode == ConnectionMode.USB && !status.source.active && devices.isNotEmpty() && selectedDeviceName == null) {
+    if (source == PacketSource.USB && !status.source.active && devices.isNotEmpty() && selectedDeviceName == null) {
         devices.forEach { device ->
             TextButton(onClick = { onSelectDevice(device.deviceName) }, modifier = Modifier.fillMaxWidth()) {
                 Text(deviceName(device))
@@ -193,6 +209,7 @@ private fun ConnectionDeviceList(
 
 @Composable
 private fun HomeActions(
+    source: PacketSource,
     status: SessionRuntime,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -201,8 +218,18 @@ private fun HomeActions(
     onStartReplay: () -> Unit,
     onStopReplay: () -> Unit,
 ) {
+    if (source == PacketSource.PCAP) {
+        val replaying = status.source.replaying
+        HomeActionButton(
+            label = stringResource(if (replaying) R.string.home_stop_replay else R.string.home_replay),
+            enabled = replaying || !status.source.active,
+            onClick = if (replaying) onStopReplay else onStartReplay,
+            stopping = replaying,
+        )
+        return
+    }
     HomeActionButton(
-        label = if (status.source.active) "Stop" else "Start",
+        label = stringResource(if (status.source.active) R.string.home_stop else R.string.home_start),
         enabled = !status.source.replaying,
         onClick = if (status.source.active) onStop else onStart,
         stopping = status.source.active,
@@ -219,14 +246,6 @@ private fun HomeActions(
         stopping = status.recording.canStop,
         actionColor = true,
     )
-    HomeActionButton(
-        label = if (status.source.replaying) "Stop replay" else "Replay PCAP",
-        enabled = status.source.replaying || !status.source.active,
-        onClick = if (status.source.replaying) onStopReplay else onStartReplay,
-        replay = true,
-        stopping = status.source.replaying,
-        actionColor = true,
-    )
 }
 
 @Composable
@@ -234,7 +253,6 @@ private fun HomeActionButton(
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    replay: Boolean = false,
     stopping: Boolean = false,
     actionColor: Boolean = false,
 ) {

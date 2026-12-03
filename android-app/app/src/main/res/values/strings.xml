@@ -20,6 +20,14 @@
     <string name="recording_failed">PCAP recording failed</string>
     <string name="capture_active">Capture active</string>
     <string name="capture_stopped">Capture stopped</string>
+    <string name="home_source_title">Source</string>
+    <string name="home_source_usb">USB</string>
+    <string name="home_source_bluetooth">Bluetooth</string>
+    <string name="home_source_pcap">PCAP</string>
+    <string name="home_start">Start</string>
+    <string name="home_stop">Stop</string>
+    <string name="home_replay">Replay</string>
+    <string name="home_stop_replay">Stop replay</string>
     <string name="logs_title">Logs</string>
     <string name="logs_time_column">Time (UTC)</string>
     <string name="logs_level_column">Level</string>

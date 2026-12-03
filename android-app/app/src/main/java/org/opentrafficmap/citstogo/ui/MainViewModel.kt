@@ -34,11 +34,13 @@ import org.opentrafficmap.citstogo.srem.isFreshForSrem
 import org.opentrafficmap.citstogo.srem.sremPackageRequestTimeMs
 import org.opentrafficmap.citstogo.station.StationColumn
 import org.opentrafficmap.citstogo.station.StationTableState
+import org.opentrafficmap.citstogo.ui.home.PacketSource
 import org.opentrafficmap.citstogo.ui.theme.ThemeMode
 
 /** Screen settings and ephemeral presentation state, separate from runtime session state. */
 private data class MainPresentationState(
     val connectionMode: ConnectionMode,
+    val replaySourceSelected: Boolean,
     val stationTableState: StationTableState,
     val mqttUri: String,
     val mqttEnabled: Boolean,
@@ -113,7 +115,7 @@ internal class MainViewModel(
         AppChromeState(themeMode, txApproved, debugMenuEnabled, txApprovalPromptState)
 
     private fun MainPresentationState.home(runtime: SessionRuntime) = HomeUiState(
-        devices, selectedDeviceName, connectionMode, runtime,
+        devices, selectedDeviceName, PacketSource.selected(runtime.source, connectionMode, replaySourceSelected), runtime,
         sremProfile.takeIf { txApproved }, VehicleDimensions.of(sremProfile, vehicleDimensions).reportsTrailer,
     )
 
@@ -281,6 +283,14 @@ internal class MainViewModel(
         update { it.copy(connectionMode = mode) }
     }
 
+    /** Picks the home page's source; a transport is remembered while PCAP is picked. */
+    fun setPacketSource(source: PacketSource) {
+        val replay = source == PacketSource.PCAP
+        settings.replaySourceSelected = replay
+        update { it.copy(replaySourceSelected = replay) }
+        source.connectionMode?.let(::setConnectionMode)
+    }
+
     fun setDebugMenuEnabled(enabled: Boolean) {
         settings.debugMenuEnabled = enabled
         update {
@@ -432,6 +442,7 @@ internal class MainViewModel(
         val cam = settings.cam()
         return MainPresentationState(
             connectionMode = settings.connectionMode,
+            replaySourceSelected = settings.replaySourceSelected,
             stationTableState = settings.stationTable,
             mqttUri = mqtt.brokerUri,
             mqttEnabled = mqtt.enabled,

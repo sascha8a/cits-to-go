@@ -113,7 +113,7 @@ private fun HomeRoute(model: MainViewModel, platform: MainScreenPlatform, naviga
     HomePage(
         state = state,
         onSelectDevice = model::selectDevice,
-        onConnectionModeChange = model::setConnectionMode,
+        onSourceChange = model::setPacketSource,
         onRefresh = platform::refreshDevices,
         onStart = platform::requestCapture,
         onStop = model::stopCapture,

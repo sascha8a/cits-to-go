@@ -89,6 +89,11 @@ internal class AppSettings(private val prefs: SharedPreferences) {
         get() = ConnectionMode.fromWireValue(prefs.getString("connectionMode", null))
         set(value) { prefs.edit().putString("connectionMode", value.wireValue).apply() }
 
+    /** Whether the home page has PCAP replay picked as its source, instead of [connectionMode]. */
+    var replaySourceSelected: Boolean
+        get() = prefs.getBoolean("home_source_pcap", false)
+        set(value) { prefs.edit().putBoolean("home_source_pcap", value).apply() }
+
     var themeMode: ThemeMode
         get() = ThemeMode.fromPreference(prefs.getString("theme_mode", null))
         set(value) { prefs.edit().putString("theme_mode", value.name).apply() }
