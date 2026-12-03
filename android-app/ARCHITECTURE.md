@@ -1,4 +1,4 @@
-# Android engine — implementation notes (2.63.1)
+# Android engine — implementation notes (2.64.0)
 
 Refactor of repository snapshot `70260accbe1c328c4ba7fa8e838192acb66cfed7`, based on the supplied Android engine proposal. The existing app module, Compose screens, CTG wire protocol, radio adapters, ITS codecs, MQTT topics, and persisted preference/spool formats remain in place. No firmware or non-Android source was changed.
 
@@ -36,17 +36,21 @@ flowchart TD
 | `engine/SessionEngine` | Serializes commands and node events, chooses routing and retry behavior, owns the shared TX queue, and commits a typed `SessionSnapshot`. Each service instance has a distinct Handler; `SessionRunQueue` orders service runs across suspended startup and teardown. |
 | `bridge/AndroidSessionTransports`, `AndroidCamLocation`, `AndroidPcapDocuments` | Own Android USB events and permission requests, CAM location subscriptions, and document-provider calls. The engine receives typed USB events and replay/recorder workers open document streams. |
 | `engine/StationHistoryWriter`, `data/StationHistoryStorage` | Restore history before session commands run, and encode and write detached checkpoints on an I/O worker. One pending checkpoint can be replaced by a newer complete one; the active write always precedes it. |
+| `data/SourceLifecycle` | Models the exclusive source choice and its typed transitions. A live intent survives an individual USB/BLE attempt. Attempt and replay generation IDs reject late transitions. |
 | `engine/ConnectionNode` | One USB/BLE attempt, transport lifetime, one CTG parser, reader and ordered TX worker. A closed attempt is never reused. |
 | `engine/ReplayNode` | PCAP input ownership, recorded timestamps/radio metadata, playback timing and EOF/failure notification. |
 | `engine/FrameGraph` | Source generation fence and typed nonblocking fan-out. Successful local TX can go to recorder/MQTT, not the received-observation stores. |
 | `engine/RecorderNode` | Asynchronous document creation/open, ordered frame writing, periodic flush, and finalization. A replacement waits for the previous writer to close before opening its destination. |
 | `engine/MqttPublisherNode` | Independently supervised spool and network workers, bounded enqueue, retry/backoff, client ownership and error/counter state. |
+| `engine/CamController`, `SremController` | Own CAM scheduling/location state and SREM request/response lifecycle. Both hand off through the coordinator's connection-scoped, approval-checked TX path. |
+| `engine/HostPolicy`, `ForegroundResources` | Derive and apply foreground service type, wake lock, and service retention. Finalizing recording can keep the service alive after the source stops. |
 | `engine/ObservationDecoder`, `ObservationStoreNodes` | Decode once, deliver typed observations independently to station, intersection and map stores. |
 | `data/SessionRepository` | Application-owned read-only session StateFlow, feature-specific flows and command API; rejects updates from a replaced service owner. |
 | `data/SessionIntentCodec` | Android Intent adapter for service launch; no Intent or broadcast-based feature state in the ViewModel. |
 | `ui/MainViewModel` | Retains presentation state and turns named screen actions into typed session commands. Each route observes its own state projection; the navigation shell observes theme, page visibility, and approval state. |
 | `IntersectionViewPage`, `IntersectionRequestPresentation`, `IntersectionViewport` | The page owns selection; request readiness is derived from the current fix, clock and selected movement. Canvas drawing and tap resolution share projected MAPEM connectors. |
 | `livemap/MapPresentation`, `MapLibreSurface` | The map derives marker and detail state on a worker while the page is resumed. The surface owns MapLibre lifecycle, style listeners, cameras and source updates; feature collections are prepared off the UI thread. |
+| `ui/FirmwareViewModel`, `EnrollmentViewModel` | Own device maintenance workflows and I/O across Activity recreation. The Activity launches Android grants and returns the results; USB grants are matched to a pending device and request. |
 | `MainActivity` | Hosts Compose and adapts Android permission prompts, document pickers, USB inventory, sensors, and window flags. `UsbPermissionViewModel` buffers system USB results until a resumed Activity can handle them. |
 
 ## Data and queue contracts
@@ -74,6 +78,12 @@ Graph counters count received frames before observation overflow. The CTG sequen
 - Closing a USB or BLE attempt fences it immediately. Native close runs on a worker; replacement attempts and the device-maintenance handoff wait for it to release the receiver.
 - For a reconnect, a new attempt gets its own generation. CAM is disabled on disconnect and requires explicit re-enabling. The existing TX approval requirement is preserved.
 - Existing preference keys and station/spool file formats are unchanged. No database migration or backend/firmware update is required by this refactor.
+
+### Session state and publication
+
+- `SessionRuntime` separates source lifecycle, recording, publisher state, capture metrics, TX and SREM. An armed destination, a current recorder and prior writers still finalizing can coexist. MQTT forwarding policy, broker connection, and durable backlog are separate fields.
+- Worker phases are observable through read-only `StateFlow` values. Recorder, broker and CAM phase changes wake the coordinator to publish. One-shot outcomes that change routing, such as a transport ready event or replay EOF, still go through explicit callbacks with ownership checks. A conflated flow is not used as a queue of events.
+- Each commit reads the authoritative source and its current worker identities on the coordinator before publishing a single repository snapshot. Packet counters and feature data are sampled or batched. Compose renders from the typed snapshot without parsing display labels.
 
 ## Deliberate scope and follow-up validation
 

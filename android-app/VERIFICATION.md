@@ -5,14 +5,14 @@
 Run from `android-app`:
 
 ```sh
-./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:compileDebugAndroidTestKotlin
 ```
 
-All three tasks passed for 2.63.1. Unit tests: 391 passed, 19 skipped, 0 failed. Lint: 0 errors, 67 warnings. The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`.
+All four tasks passed for 2.64.0. Unit tests: 396 passed, 19 skipped, 0 failed. Lint: 0 errors, 64 warnings. The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Instrumentation sources compiled; instrumentation was not run on a device.
 
-The unit suite includes seven engine scenarios covering routing, backpressure, recording and replay timestamps, recorder failure and replacement, connection cancellation, and MQTT spool recovery after concurrent eviction and compaction. Lint uses the Compose-compatible engine configured in `gradle.properties`.
+The unit suite covers transport/replay cancellation, stale events after source replacement, manual versus automatic unplug policy, host lifetime, recorder replacement and failure isolation, MQTT spooling during broker failure, and SREM approval, timeout and out-of-order results. Packet validation uses `tshark`. Lint uses the Compose-compatible engine configured in `gradle.properties`.
 
-The original PCAP captures are local files excluded from Git. Without them, the corresponding tests report skipped. Set `FIELD_PCAP_DIR=/path/to/captures` to require the original named `cits-*.pcap` fixtures, and `EXAMPLE_PCAP_DIR=/path/to/examples` for the separate example-capture suite. Two Wiedner Hauptstraße–Resselgasse tests were also run successfully against the available `cits-1791023048252.pcap`.
+The original PCAP captures are local files excluded from Git. Without them, the corresponding tests report skipped. Set `FIELD_PCAP_DIR=/path/to/captures` to require the original named `cits-*.pcap` fixtures, or `EXAMPLE_PCAP_DIR=/path/to/examples` for the separate example-capture suite.
 
 ## Integration checklist (not yet executed)
 
