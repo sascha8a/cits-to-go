@@ -61,6 +61,8 @@ internal fun CitsApp(
                 gesturesEnabled = promptActive || page != AppPage.Map || drawer.isOpen,
                 drawerContent = {
                     ModalDrawerSheet(
+                        // Lets an open drawer consume Back before the page handlers in CitsRoute.
+                        drawerState = drawer,
                         modifier = Modifier.fillMaxHeight(),
                         drawerContainerColor = MaterialTheme.colorScheme.surface,
                         drawerContentColor = MaterialTheme.colorScheme.onSurface,

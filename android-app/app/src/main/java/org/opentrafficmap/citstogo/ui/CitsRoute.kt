@@ -1,5 +1,6 @@
 package org.opentrafficmap.citstogo.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,6 +82,12 @@ internal fun CitsRoute(
             confettiRun += 1
         }
     }
+
+    // Back dismisses the approval prompt, then returns to Home; on Home it leaves the app.
+    BackHandler(enabled = page != AppPage.Home && chrome.approvalPrompt == TxApprovalPromptState.Hidden) {
+        navigate(AppPage.Home)
+    }
+    BackHandler(enabled = chrome.approvalPrompt == TxApprovalPromptState.Ready, onBack = model::dismissTxApproval)
 
     CitsTheme(themeMode = chrome.themeMode) {
         CitsApp(chrome, page, ::navigate, model::grantTxApproval, model::dismissTxApproval, confettiRun) { modifier ->
