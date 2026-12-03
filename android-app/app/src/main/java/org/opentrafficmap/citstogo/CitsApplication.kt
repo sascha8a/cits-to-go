@@ -5,6 +5,9 @@ import android.os.Build
 import org.opentrafficmap.citstogo.data.AndroidSessionRepository
 import org.opentrafficmap.citstogo.data.AppSettings
 import org.opentrafficmap.citstogo.data.StationHistoryStorage
+import org.opentrafficmap.citstogo.data.UiPreferencesStore
+import org.opentrafficmap.citstogo.ui.DevicePositionStore
+import org.opentrafficmap.citstogo.ui.StatusMessages
 import org.opentrafficmap.citstogo.logging.AppLogging
 import org.opentrafficmap.citstogo.update.AppUpdateNotifier
 import java.util.logging.Logger
@@ -14,6 +17,9 @@ class CitsApplication : Application() {
     internal val stationHistory by lazy { StationHistoryStorage(this) }
     internal val sessions by lazy { AndroidSessionRepository(this, stationHistory) }
     internal val updateNotifier by lazy { AppUpdateNotifier(this, settings) }
+    internal val uiPreferences by lazy { UiPreferencesStore(settings) }
+    internal val devicePosition by lazy { DevicePositionStore() }
+    internal val statusMessages by lazy { StatusMessages() }
     override fun onCreate() {
         super.onCreate()
         AppLogging.install()

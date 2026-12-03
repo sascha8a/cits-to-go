@@ -6,7 +6,7 @@ Refactor of repository snapshot `70260accbe1c328c4ba7fa8e838192acb66cfed7`, base
 
 ```mermaid
 flowchart TD
-  A[Activity: platform requests] --> VM[MainViewModel]
+  A[Activity: platform requests] --> VM[Feature ViewModels]
   VM -->|typed SessionCommand| R[SessionRepository]
   R --> H[Android service host]
   H --> E[SessionEngine: serialized coordinator]
@@ -49,7 +49,8 @@ flowchart TD
 | `engine/ObservationDecoder`, `ObservationStoreNodes` | Decode once, deliver typed observations independently to station, intersection and map stores. |
 | `data/SessionRepository` | Application-owned read-only session StateFlow, feature-specific flows and command API; rejects updates from a replaced service owner. |
 | `data/SessionIntentCodec` | Android Intent adapter for service launch; no Intent or broadcast-based feature state in the ViewModel. |
-| `ui/MainViewModel` | Retains presentation state and turns named screen actions into typed session commands. Each route observes its own state projection; the navigation shell observes theme, page visibility, and approval state. |
+| `ui/ShellViewModel`, `ui/home/ConnectionViewModel`, `ui/stations/StationsViewModel`, `ui/cam/CamViewModel`, `ui/intersection/IntersectionViewModel`, `ui/map/MapViewModel`, `ui/settings/SettingsViewModel` | One ViewModel per feature turns screen actions into typed session commands and projects that screen's state. The shell owns theme, page visibility, the TX approval prompt (`ui/approval/ShakeGate`) and the snackbar; `ConnectionViewModel` owns USB devices, the packet source and `PermissionContinuations`. All are created with the Activity and listed in `CitsScreenModels`. |
+| `data/UiPreferencesStore`, `ui/DevicePositionStore`, `ui/StatusMessages` | Application-scoped state shared by several screens: persisted preferences (written through to `AppSettings`), the phone's position, and one-shot status messages (also fed by engine errors). |
 | `ui/intersection/IntersectionViewPage`, `IntersectionRequestPresentation`, `IntersectionViewport` | The page owns selection; request readiness is derived from the current fix, clock and selected movement. Canvas drawing and tap resolution share projected MAPEM connectors. |
 | `livemap/MapPresentation`, `ui/map/MapLibreSurface` | The map derives marker and detail state on a worker while the page is resumed. The surface owns MapLibre lifecycle, style listeners, cameras and source updates; feature collections are prepared off the UI thread. |
 | `ui/flashing/FirmwareViewModel`, `ui/settings/EnrollmentViewModel` | Own device maintenance workflows and I/O across Activity recreation. The Activity launches Android grants and returns the results; USB grants are matched to a pending device and request. |

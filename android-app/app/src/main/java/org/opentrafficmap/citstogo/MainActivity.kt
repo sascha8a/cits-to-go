@@ -47,8 +47,18 @@ import org.opentrafficmap.citstogo.ui.settings.EnrollmentViewModel
 import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
 import org.opentrafficmap.citstogo.ui.logs.LogsViewModel
 import org.opentrafficmap.citstogo.ui.MainScreenPlatform
-import org.opentrafficmap.citstogo.ui.MainViewModel
+import org.opentrafficmap.citstogo.ui.CitsScreenModels
+import org.opentrafficmap.citstogo.ui.ShellViewModel
+import org.opentrafficmap.citstogo.ui.cam.CamDraft
+import org.opentrafficmap.citstogo.ui.cam.CamViewModel
+import org.opentrafficmap.citstogo.ui.home.ConnectionViewModel
+import org.opentrafficmap.citstogo.ui.intersection.IntersectionViewModel
+import org.opentrafficmap.citstogo.ui.map.MapViewModel
 import org.opentrafficmap.citstogo.ui.pipeline.PipelineViewModel
+import org.opentrafficmap.citstogo.ui.settings.SettingsViewModel
+import org.opentrafficmap.citstogo.ui.stations.StationsViewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import org.opentrafficmap.citstogo.ui.UsbAction
 import org.opentrafficmap.citstogo.ui.UsbPermissionViewModel
 import org.opentrafficmap.citstogo.util.parcelableExtra
@@ -60,14 +70,39 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     private val firmware: FirmwareViewModel by viewModels()
     private val logs: LogsViewModel by viewModels()
     private val usbGrants: UsbPermissionViewModel by viewModels()
-    private val model: MainViewModel by viewModels { MainViewModel.factory(app.sessions, app.settings) }
     private val pipeline: PipelineViewModel by viewModels { PipelineViewModel.factory(app.sessions) }
+    private val shell: ShellViewModel by viewModels {
+        viewModelFactory { initializer { ShellViewModel(app.sessions, app.uiPreferences, app.statusMessages) } }
+    }
+    private val connection: ConnectionViewModel by viewModels {
+        viewModelFactory { initializer { ConnectionViewModel(app.sessions, app.uiPreferences, app.statusMessages) } }
+    }
+    private val stations: StationsViewModel by viewModels {
+        viewModelFactory { initializer { StationsViewModel(app.sessions, app.uiPreferences) } }
+    }
+    private val cam: CamViewModel by viewModels {
+        viewModelFactory {
+            initializer { CamViewModel(app.sessions, app.uiPreferences, app.statusMessages, CamDraft.from(app.settings.cam())) }
+        }
+    }
+    private val intersection: IntersectionViewModel by viewModels {
+        viewModelFactory {
+            initializer { IntersectionViewModel(app.sessions, app.uiPreferences, app.devicePosition, app.statusMessages) }
+        }
+    }
+    private val map: MapViewModel by viewModels {
+        viewModelFactory { initializer { MapViewModel(app.sessions, app.uiPreferences, app.devicePosition) } }
+    }
+    private val settingsModel: SettingsViewModel by viewModels {
+        viewModelFactory { initializer { SettingsViewModel(app.uiPreferences, app.statusMessages) } }
+    }
+    private val messages get() = app.statusMessages
     private val usbManager by lazy { getSystemService(UsbManager::class.java) }
     private val locationManager by lazy { getSystemService(LocationManager::class.java) }
     private val sensorManager by lazy { getSystemService(SensorManager::class.java) }
     private val logger = Logger.getLogger("org.opentrafficmap.citstogo.Activity")
     private val usbReserved get() = firmware.usbReserved || enrollment.state.value.busy ||
-        model.permissions.usbDeviceName != null
+        connection.permissions.usbDeviceName != null
 
     private var positionPageActive = false
     private var positionPermissionOffered = false
@@ -78,9 +113,9 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
         val granted = grants.values.any { it }
-        model.onLocationPermissionResult(granted)
+        if (connection.permissions.finishLocation()) cam.onLocationPermissionResult(granted)
         if (positionPageActive) {
-            if (!granted) model.showMessage("Location permission denied; position marker disabled")
+            if (!granted) messages.show("Location permission denied; position marker disabled")
             else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) startPositionUpdates()
         }
     }
@@ -88,7 +123,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     private val bluetoothPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
-        val action = model.permissions.finishBluetooth() ?: return@registerForActivityResult
+        val action = connection.permissions.finishBluetooth() ?: return@registerForActivityResult
         val granted = grants.isNotEmpty() && grants.values.all { it }
         completeBluetoothPermission(action, granted)
     }
@@ -99,11 +134,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
 
     private val createRecordingLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
-    ) { result -> handleDocument(result) { model.record(it.toString()) } }
+    ) { result -> handleDocument(result) { connection.record(it.toString()) } }
 
     private val openReplayLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
-    ) { result -> handleDocument(result) { model.replay(it.toString()) } }
+    ) { result -> handleDocument(result) { connection.replay(it.toString()) } }
 
     private val openFirmwareLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -111,20 +146,20 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
 
     private val recordingFolderLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
-    ) { result -> handleDocument(result) { model.setAutoRecordFolder(it.toString()) } }
+    ) { result -> handleDocument(result) { settingsModel.setAutoRecordFolder(it.toString()) } }
 
     private fun onUsbPermissionResult(result: UsbPermissionViewModel.Result) {
-        val expected = model.permissions.usbDeviceName
+        val expected = connection.permissions.usbDeviceName
         val device = result.device
         if (device != null && device.deviceName != expected) {
             // A mismatched or detached receiver cannot inherit the original action.
             usbGrants.clear()
-            model.permissions.finishUsb(result.requestId, null)?.let {
+            connection.permissions.finishUsb(result.requestId, null)?.let {
                 cancelUsbAction(it, "USB permission returned for a different receiver")
             }
             return
         }
-        val action = model.permissions.finishUsb(result.requestId, device?.deviceName)
+        val action = connection.permissions.finishUsb(result.requestId, device?.deviceName)
         usbGrants.clear()
         if (action == null) return
         refreshDevices()
@@ -132,11 +167,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
             cancelUsbAction(action, "USB permission denied")
             return
         }
-        model.selectDevice(device.deviceName)
+        connection.selectDevice(device.deviceName)
         when (action) {
             UsbAction.Flash -> firmware.permissionGranted(device)?.let(::requestFlashPermission)
             UsbAction.Enroll -> enrollment.enroll(device)
-            is UsbAction.Capture -> model.startCapture(ConnectionMode.USB, device.deviceName, action.autoRecord)
+            is UsbAction.Capture -> connection.startCapture(ConnectionMode.USB, device.deviceName, action.autoRecord)
         }
     }
 
@@ -168,15 +203,19 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         }
         firmware.deviceChanged(connectedEsp32())
         observePlatformState()
-        setContent { CitsRoute(model, enrollment, firmware, logs, pipeline, this) }
+        // Built here, not inside composition, so every ViewModel exists while the Activity does.
+        val models = CitsScreenModels(
+            shell, connection, stations, cam, intersection, map, settingsModel, enrollment, firmware, logs, pipeline,
+        )
+        setContent { CitsRoute(models, this) }
     }
 
     private fun observePlatformState() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { model.keepScreenOn.collect(::applyKeepScreenOn) }
+                launch { shell.keepScreenOn.collect(::applyKeepScreenOn) }
                 launch {
-                    model.receiverBusy.collect { active ->
+                    connection.receiverBusy.collect { active ->
                         if (!active) firmware.receiverStopped(connectedEsp32())?.let(::requestFlashPermission)
                     }
                 }
@@ -187,7 +226,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
                 launch { usbGrants.result.collect { it?.let(::onUsbPermissionResult) } }
                 if (positionPageActive) startOrRequestPosition()
                 try {
-                    model.chrome.map { it.txApproved }.distinctUntilChanged().collect { approved ->
+                    shell.chrome.map { it.txApproved }.distinctUntilChanged().collect { approved ->
                         if (approved) sensorManager.unregisterListener(this@MainActivity)
                         else startShakeDetection()
                     }
@@ -201,8 +240,8 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     override fun onResume() {
         super.onResume()
         refreshDevices()
-        model.resumeCapture()
-        model.setBatteryOptimizationIgnored(
+        connection.resumeCapture()
+        settingsModel.setBatteryOptimizationIgnored(
             runCatching { getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName) }
                 .getOrDefault(true),
         )
@@ -222,15 +261,15 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         val devices = usbManager.deviceList.values.sortedWith(
             compareByDescending<UsbDevice> { AutoRecording.isReceiver(it.vendorId) }.thenBy { it.deviceName },
         )
-        model.permissions.usbDeviceName?.takeIf { name -> devices.none { it.deviceName == name } }?.let(::onUsbDetached)
-        model.updateDevices(devices)
-        logger.fine("USB inventory: count=${devices.size} selected=${model.selectedDevice?.deviceName}")
+        connection.permissions.usbDeviceName?.takeIf { name -> devices.none { it.deviceName == name } }?.let(::onUsbDetached)
+        connection.updateDevices(devices)
+        logger.fine("USB inventory: count=${devices.size} selected=${connection.selectedDevice?.deviceName}")
         devices.forEach { logger.fine(ConnectionDiagnostics.usb(it, usbManager)) }
     }
 
     override fun requestCapture() {
         if (usbReserved) return
-        when (model.selectedTransport) {
+        when (connection.selectedTransport) {
             ConnectionMode.BLUETOOTH -> requestBluetoothPermission(BluetoothAction.Capture)
             ConnectionMode.USB -> requestUsbCapture()
         }
@@ -239,26 +278,26 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     private fun handlePlugInLaunch(intent: Intent?) {
         if (intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
         val device = intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
-        val plan = model.planPlugInCapture(device.vendorId, usbReserved)
+        val plan = connection.planPlugInCapture(device.vendorId, usbReserved)
         if (plan.startConnection) {
-            model.selectDevice(device.deviceName)
+            connection.selectDevice(device.deviceName)
             requestUsbCapture(plan.record)
         }
     }
 
     private fun requestUsbCapture(autoRecord: Boolean? = null) {
         refreshDevices()
-        val device = model.selectedDevice
+        val device = connection.selectedDevice
         if (device == null || usbManager.hasPermission(device)) {
-            model.startCapture(ConnectionMode.USB, device?.deviceName, autoRecord)
+            connection.startCapture(ConnectionMode.USB, device?.deviceName, autoRecord)
         } else if (requestUsbPermission(device, UsbAction.Capture(autoRecord))) {
-            model.showMessage("Requesting USB permission")
+            messages.show("Requesting USB permission")
         }
     }
 
     override fun requestBluetoothEnrollment() {
         if (usbReserved) return
-        if (model.isReceiverBusy) {
+        if (connection.isReceiverBusy) {
             enrollment.fail("Stop the active connection before enrollment.")
         } else {
             requestBluetoothPermission(BluetoothAction.Enroll)
@@ -274,9 +313,9 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isEmpty()) {
             completeBluetoothPermission(action, granted = true)
-        } else if (model.permissions.awaitBluetooth(action)) {
+        } else if (connection.permissions.awaitBluetooth(action)) {
             if (action == BluetoothAction.Enroll) enrollment.awaitBluetooth()
-            else model.showMessage("Requesting Bluetooth permission")
+            else messages.show("Requesting Bluetooth permission")
             bluetoothPermissionLauncher.launch(missing.toTypedArray())
         }
     }
@@ -284,19 +323,19 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     private fun completeBluetoothPermission(action: BluetoothAction, granted: Boolean) {
         when (action) {
             BluetoothAction.Capture -> {
-                if (!granted) model.showMessage("Bluetooth permission denied")
-                else if (!usbReserved) model.startCapture(ConnectionMode.BLUETOOTH)
+                if (!granted) messages.show("Bluetooth permission denied")
+                else if (!usbReserved) connection.startCapture(ConnectionMode.BLUETOOTH)
             }
             BluetoothAction.Enroll -> {
                 if (!granted) enrollment.fail("Bluetooth permission was denied. Allow it in Android settings and retry.")
-                else if (model.isReceiverBusy || firmware.usbReserved) enrollment.fail("Stop the active connection before enrollment.")
+                else if (connection.isReceiverBusy || firmware.usbReserved) enrollment.fail("Stop the active connection before enrollment.")
                 else requestEnrollmentUsb()
             }
         }
     }
 
     private fun requestEnrollmentUsb() {
-        val device = model.selectedDevice
+        val device = connection.selectedDevice
         when {
             device == null -> enrollment.fail("Connect CITS-to-go by USB, then try again.")
             !isEsp32(device) -> enrollment.fail("Select the connected CITS-to-go USB device, then try again.")
@@ -306,7 +345,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     }
 
     private fun requestUsbPermission(device: UsbDevice, action: UsbAction): Boolean {
-        val request = model.permissions.awaitUsb(device.deviceName, action)
+        val request = connection.permissions.awaitUsb(device.deviceName, action)
         if (request == null) {
             cancelUsbAction(action, "Another USB request is pending")
             return false
@@ -315,14 +354,14 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
             usbGrants.request(device, request)
             true
         } catch (e: RuntimeException) {
-            model.permissions.finishUsb(request, device.deviceName)
+            connection.permissions.finishUsb(request, device.deviceName)
             cancelUsbAction(action, e.message ?: "Could not request USB permission")
             false
         }
     }
 
     private fun onUsbDetached(deviceName: String) {
-        val action = model.permissions.usbDetached(deviceName) ?: return
+        val action = connection.permissions.usbDetached(deviceName) ?: return
         usbGrants.clear()
         cancelUsbAction(action, "USB receiver disconnected")
     }
@@ -331,7 +370,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         when (action) {
             UsbAction.Flash -> firmware.permissionFailed(reason)
             UsbAction.Enroll -> enrollment.fail(reason)
-            is UsbAction.Capture -> model.showMessage(reason)
+            is UsbAction.Capture -> messages.show(reason)
         }
     }
 
@@ -394,7 +433,15 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     }
 
     override fun requestCam(enabled: Boolean) {
-        if (model.requestCam(enabled, hasLocationPermission())) launchLocationPermission()
+        if (!enabled) connection.permissions.cancelPendingCam()
+        if (cam.requestCam(enabled, hasLocationPermission()) && connection.permissions.awaitLocation(forCam = true)) {
+            launchLocationPermission()
+        }
+    }
+
+    override fun revokeTxApproval() {
+        connection.permissions.cancelPendingCam()
+        shell.revokeTxApproval()
     }
 
     override fun positionPageChanged(active: Boolean) {
@@ -412,7 +459,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
             startPositionUpdates()
         } else if (!positionPermissionOffered) {
             positionPermissionOffered = true
-            if (model.permissions.awaitLocation(forCam = false)) launchLocationPermission()
+            if (connection.permissions.awaitLocation(forCam = false)) launchLocationPermission()
         }
     }
 
@@ -436,12 +483,12 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
                     positionUpdatesRegistered = true
                 }
             } catch (e: SecurityException) {
-                model.showMessage("Location unavailable: ${e.message}")
+                messages.show("Location unavailable: ${e.message}")
             } catch (e: IllegalArgumentException) {
-                model.showMessage("Location unavailable: ${e.message}")
+                messages.show("Location unavailable: ${e.message}")
             }
         }
-        if (!positionUpdatesRegistered) model.showMessage("Location provider disabled; position marker unavailable")
+        if (!positionUpdatesRegistered) messages.show("Location provider disabled; position marker unavailable")
     }
 
     private fun stopPositionUpdates() {
@@ -450,11 +497,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         positionUpdatesRegistered = false
     }
 
-    private fun publishPosition(location: Location) = model.updatePosition(DevicePosition.from(location))
+    private fun publishPosition(location: Location) = app.devicePosition.update(DevicePosition.from(location))
 
     private fun startShakeDetection() {
         val sensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        if (sensor == null) model.showMessage("Accelerometer unavailable; TX approval cannot be granted on this device")
+        if (sensor == null) messages.show("Accelerometer unavailable; TX approval cannot be granted on this device")
         else sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
     }
 
@@ -462,7 +509,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         if (event.sensor.type != Sensor.TYPE_ACCELEROMETER || event.values.size < 3) return
         val (x, y, z) = event.values
         val gForce = sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH
-        model.onShake(gForce, SystemClock.elapsedRealtime())
+        shell.onShake(gForce, SystemClock.elapsedRealtime())
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -478,7 +525,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         }.recoverCatching {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(Uri.fromParts("package", packageName, null)))
         }.isSuccess
-        model.showMessage(
+        messages.show(
             if (opened) "Pick ${getString(R.string.app_name)} in the list and choose Unrestricted."
             else "This phone has no battery settings to open.",
         )

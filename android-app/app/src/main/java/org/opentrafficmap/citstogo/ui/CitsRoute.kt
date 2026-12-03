@@ -2,41 +2,47 @@ package org.opentrafficmap.citstogo.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.material3.SnackbarHostState
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.opentrafficmap.citstogo.station.DiscoveredStation
 import org.opentrafficmap.citstogo.ui.about.AboutPage
 import org.opentrafficmap.citstogo.ui.cam.CamBroadcastPage
-import org.opentrafficmap.citstogo.ui.theme.CitsTheme
+import org.opentrafficmap.citstogo.ui.cam.CamViewModel
 import org.opentrafficmap.citstogo.ui.debug.DebugPage
-import org.opentrafficmap.citstogo.ui.stations.DiscoveredStationsPage
+import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
 import org.opentrafficmap.citstogo.ui.flashing.FlashingPage
+import org.opentrafficmap.citstogo.ui.home.ConnectionViewModel
 import org.opentrafficmap.citstogo.ui.home.HomePage
+import org.opentrafficmap.citstogo.ui.intersection.IntersectionViewModel
 import org.opentrafficmap.citstogo.ui.intersection.IntersectionViewPage
 import org.opentrafficmap.citstogo.ui.logs.LogsRoute
 import org.opentrafficmap.citstogo.ui.logs.LogsViewModel
 import org.opentrafficmap.citstogo.ui.map.MapPage
+import org.opentrafficmap.citstogo.ui.map.MapViewModel
 import org.opentrafficmap.citstogo.ui.pipeline.PipelinePage
 import org.opentrafficmap.citstogo.ui.pipeline.PipelineViewModel
-import org.opentrafficmap.citstogo.ui.settings.SettingsPage
-import org.opentrafficmap.citstogo.ui.theme.resolveDarkTheme
-import org.opentrafficmap.citstogo.station.DiscoveredStation
-import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
 import org.opentrafficmap.citstogo.ui.settings.EnrollmentViewModel
+import org.opentrafficmap.citstogo.ui.settings.SettingsPage
+import org.opentrafficmap.citstogo.ui.settings.SettingsViewModel
+import org.opentrafficmap.citstogo.ui.stations.DiscoveredStationsPage
+import org.opentrafficmap.citstogo.ui.stations.StationsViewModel
+import org.opentrafficmap.citstogo.ui.theme.CitsTheme
+import org.opentrafficmap.citstogo.ui.theme.resolveDarkTheme
 
 /** Actions that need an Activity, such as a system dialog or an Android sensor subscription. */
 interface MainScreenPlatform {
@@ -52,18 +58,31 @@ interface MainScreenPlatform {
     fun refreshFirmwareDevice()
     fun chooseCustomFirmware()
     fun requestFirmwareFlash()
+    fun revokeTxApproval()
 }
 
+/**
+ * The Activity's ViewModels. All are created with the Activity, so ones that react to shared state, such as
+ * [CamViewModel] re-sending a changed vehicle, run while their page is not shown.
+ */
+internal class CitsScreenModels(
+    val shell: ShellViewModel,
+    val connection: ConnectionViewModel,
+    val stations: StationsViewModel,
+    val cam: CamViewModel,
+    val intersection: IntersectionViewModel,
+    val map: MapViewModel,
+    val settings: SettingsViewModel,
+    val enrollment: EnrollmentViewModel,
+    val firmware: FirmwareViewModel,
+    val logs: LogsViewModel,
+    val pipeline: PipelineViewModel,
+)
+
 @Composable
-internal fun CitsRoute(
-    model: MainViewModel,
-    enrollment: EnrollmentViewModel,
-    firmware: FirmwareViewModel,
-    logs: LogsViewModel,
-    pipeline: PipelineViewModel,
-    platform: MainScreenPlatform,
-) {
-    val chrome by model.chrome.collectAsStateWithLifecycle()
+internal fun CitsRoute(models: CitsScreenModels, platform: MainScreenPlatform) {
+    val shell = models.shell
+    val chrome by shell.chrome.collectAsStateWithLifecycle()
     var selectedPage by rememberSaveable { mutableStateOf(AppPage.Home) }
     val page = selectedPage.takeIf { it.visible(chrome.txApproved, chrome.debugMenuEnabled) } ?: AppPage.Home
     var mapFocus by rememberSaveable { mutableStateOf<DiscoveredStation?>(null) }
@@ -84,7 +103,7 @@ internal fun CitsRoute(
         if (chrome.approvalPrompt == TxApprovalPromptState.Granting) {
             delay(500L)
             navigate(AppPage.Home)
-            model.dismissTxApproval()
+            shell.dismissTxApproval()
             confettiRun += 1
         }
     }
@@ -93,13 +112,13 @@ internal fun CitsRoute(
     BackHandler(enabled = page != AppPage.Home && chrome.approvalPrompt == TxApprovalPromptState.Hidden) {
         navigate(AppPage.Home)
     }
-    BackHandler(enabled = chrome.approvalPrompt == TxApprovalPromptState.Ready, onBack = model::dismissTxApproval)
+    BackHandler(enabled = chrome.approvalPrompt == TxApprovalPromptState.Ready, onBack = shell::dismissTxApproval)
 
     val snackbar = remember { SnackbarHostState() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(model, lifecycle) {
+    LaunchedEffect(shell, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            model.messages.collect { message ->
+            shell.statusMessages.collect { message ->
                 // The newest message replaces the one on screen instead of queueing behind it.
                 snackbar.currentSnackbarData?.dismiss()
                 launch { snackbar.showSnackbar(message) }
@@ -108,32 +127,32 @@ internal fun CitsRoute(
     }
 
     CitsTheme(themeMode = chrome.themeMode) {
-        CitsApp(chrome, page, ::navigate, model::grantTxApproval, model::dismissTxApproval, confettiRun, snackbar) { modifier ->
+        CitsApp(chrome, page, ::navigate, shell::grantTxApproval, shell::dismissTxApproval, confettiRun, snackbar) { modifier ->
             when (page) {
-                AppPage.Home -> HomeRoute(model, platform, ::navigate)
-                AppPage.DiscoveredStations -> StationsRoute(model, modifier) { station ->
-                    if (station.roadSideUnit) model.setMapHistoryShown(true)
+                AppPage.Home -> HomeRoute(models.connection, platform, ::navigate)
+                AppPage.DiscoveredStations -> StationsRoute(models.stations, modifier) { station ->
+                    if (station.roadSideUnit) models.map.setHistoryShown(true)
                     mapFocus = station
                     navigate(AppPage.Map)
                 }
-                AppPage.CamBroadcast -> CamRoute(model, platform)
-                AppPage.IntersectionView -> IntersectionRoute(model, modifier)
+                AppPage.CamBroadcast -> CamRoute(models.cam, platform)
+                AppPage.IntersectionView -> IntersectionRoute(models.intersection, modifier)
                 AppPage.Map -> mapPageState.SaveableStateProvider(AppPage.Map.name) {
-                    MapRoute(model, mapFocus, { mapFocus = null }, modifier)
+                    MapRoute(models.map, chrome, mapFocus, { mapFocus = null }, modifier)
                 }
-                AppPage.Flashing -> FlashingRoute(model, firmware, platform)
-                AppPage.Settings -> SettingsRoute(model, enrollment, platform)
-                AppPage.Debug -> DebugRoute(model)
-                AppPage.PacketFlow -> PacketFlowRoute(pipeline)
+                AppPage.Flashing -> FlashingRoute(models.connection, models.firmware, platform)
+                AppPage.Settings -> SettingsRoute(models.settings, models.connection, models.enrollment, platform)
+                AppPage.Debug -> DebugRoute(models.connection)
+                AppPage.PacketFlow -> PacketFlowRoute(models.pipeline)
                 AppPage.About -> AboutPage()
-                AppPage.Logs -> LogsRoute(logs, modifier)
+                AppPage.Logs -> LogsRoute(models.logs, modifier)
             }
         }
     }
 }
 
 @Composable
-private fun HomeRoute(model: MainViewModel, platform: MainScreenPlatform, navigate: (AppPage) -> Unit) {
+private fun HomeRoute(model: ConnectionViewModel, platform: MainScreenPlatform, navigate: (AppPage) -> Unit) {
     val state by model.home.collectAsStateWithLifecycle()
     HomePage(
         state = state,
@@ -153,16 +172,16 @@ private fun HomeRoute(model: MainViewModel, platform: MainScreenPlatform, naviga
 
 @Composable
 private fun StationsRoute(
-    model: MainViewModel,
+    model: StationsViewModel,
     modifier: Modifier,
     onShowOnMap: (DiscoveredStation) -> Unit,
 ) {
-    val state by model.stations.collectAsStateWithLifecycle()
+    val state by model.state.collectAsStateWithLifecycle()
     DiscoveredStationsPage(
         state = state,
-        onTableStateChange = model::setStationTable,
-        onColumnWidthChange = model::previewStationColumnWidth,
-        onColumnWidthChangeFinished = model::saveStationColumnWidths,
+        onTableStateChange = model::setTable,
+        onColumnWidthChange = model::previewColumnWidth,
+        onColumnWidthChangeFinished = model::saveColumnWidths,
         onClearStations = model::clearStations,
         onShowOnMap = onShowOnMap,
         modifier = modifier,
@@ -170,24 +189,24 @@ private fun StationsRoute(
 }
 
 @Composable
-private fun CamRoute(model: MainViewModel, platform: MainScreenPlatform) {
-    val state by model.cam.collectAsStateWithLifecycle()
+private fun CamRoute(model: CamViewModel, platform: MainScreenPlatform) {
+    val state by model.state.collectAsStateWithLifecycle()
     CamBroadcastPage(
         state = state,
-        onIntervalChange = model::setCamInterval,
-        onRandomizationEnabledChange = model::setCamRandomization,
-        onRandomizationIntervalChange = model::setCamRandomizationInterval,
+        onIntervalChange = model::setInterval,
+        onRandomizationEnabledChange = model::setRandomization,
+        onRandomizationIntervalChange = model::setRandomizationInterval,
         onConfigure = platform::requestCam,
         onVehicleProfileChange = model::setVehicleProfile,
     )
 }
 
 @Composable
-private fun IntersectionRoute(model: MainViewModel, modifier: Modifier) {
-    val state by model.intersection.collectAsStateWithLifecycle()
+private fun IntersectionRoute(model: IntersectionViewModel, modifier: Modifier) {
+    val state by model.state.collectAsStateWithLifecycle()
     IntersectionViewPage(
         state = state,
-        onSortModeChange = model::setIntersectionSort,
+        onSortModeChange = model::setSortMode,
         onSendSrem = model::sendSrem,
         modifier = modifier,
     )
@@ -195,16 +214,16 @@ private fun IntersectionRoute(model: MainViewModel, modifier: Modifier) {
 
 @Composable
 private fun MapRoute(
-    model: MainViewModel,
+    model: MapViewModel,
+    chrome: AppChromeState,
     focus: DiscoveredStation?,
     onFocusCleared: () -> Unit,
     modifier: Modifier,
 ) {
-    val state by model.mapPage.collectAsStateWithLifecycle()
-    val chrome by model.chrome.collectAsStateWithLifecycle()
+    val state by model.state.collectAsStateWithLifecycle()
     MapPage(
         state = state,
-        onHistoryShownChange = model::setMapHistoryShown,
+        onHistoryShownChange = model::setHistoryShown,
         focusStation = focus?.let {
             state.stations.firstOrNull { station -> station.macAddress == it.macAddress }
                 ?: state.roadSideUnits.firstOrNull { station -> station.macAddress == it.macAddress }
@@ -217,8 +236,8 @@ private fun MapRoute(
 }
 
 @Composable
-private fun FlashingRoute(model: MainViewModel, firmware: FirmwareViewModel, platform: MainScreenPlatform) {
-    val active by model.receiverBusy.collectAsStateWithLifecycle()
+private fun FlashingRoute(connection: ConnectionViewModel, firmware: FirmwareViewModel, platform: MainScreenPlatform) {
+    val active by connection.receiverBusy.collectAsStateWithLifecycle()
     val state by firmware.state.collectAsStateWithLifecycle()
     val log by firmware.log.collectAsStateWithLifecycle()
     LaunchedEffect(platform, firmware) {
@@ -238,9 +257,14 @@ private fun FlashingRoute(model: MainViewModel, firmware: FirmwareViewModel, pla
 }
 
 @Composable
-private fun SettingsRoute(model: MainViewModel, enrollment: EnrollmentViewModel, platform: MainScreenPlatform) {
-    val state by model.settingsScreen.collectAsStateWithLifecycle()
-    val active by model.receiverBusy.collectAsStateWithLifecycle()
+private fun SettingsRoute(
+    model: SettingsViewModel,
+    connection: ConnectionViewModel,
+    enrollment: EnrollmentViewModel,
+    platform: MainScreenPlatform,
+) {
+    val state by model.state.collectAsStateWithLifecycle()
+    val active by connection.receiverBusy.collectAsStateWithLifecycle()
     val enrollmentState by enrollment.state.collectAsStateWithLifecycle()
     SettingsPage(state, active, enrollmentState) { action ->
         when (action) {
@@ -252,8 +276,8 @@ private fun SettingsRoute(model: MainViewModel, enrollment: EnrollmentViewModel,
             is SettingsAction.SetAppUpdateNotification -> model.setAppUpdateNotification(action.enabled)
             is SettingsAction.SetAutoConnect -> model.setAutoConnectOnPlugin(action.enabled)
             is SettingsAction.SetAutoRecord -> model.setAutoRecordOnPlugin(action.enabled)
-            is SettingsAction.Save -> model.saveSettings(action.edit)
-            SettingsAction.RevokeTxApproval -> model.revokeTxApproval()
+            is SettingsAction.Save -> model.save(action.edit)
+            SettingsAction.RevokeTxApproval -> platform.revokeTxApproval()
             SettingsAction.OpenBatterySettings -> platform.openBatteryOptimizationSettings()
             SettingsAction.ChooseAutoRecordFolder -> platform.chooseAutoRecordFolder()
             SettingsAction.EnrollBluetooth -> platform.requestBluetoothEnrollment()
@@ -262,7 +286,7 @@ private fun SettingsRoute(model: MainViewModel, enrollment: EnrollmentViewModel,
 }
 
 @Composable
-private fun DebugRoute(model: MainViewModel) {
+private fun DebugRoute(model: ConnectionViewModel) {
     val runtime by model.runtime.collectAsStateWithLifecycle()
     val mode by model.connectionMode.collectAsStateWithLifecycle()
     DebugPage(status = runtime, connectionMode = mode)
