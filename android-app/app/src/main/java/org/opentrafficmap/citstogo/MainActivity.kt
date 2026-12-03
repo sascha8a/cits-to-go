@@ -32,6 +32,8 @@ import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.logging.Logger
 import kotlin.math.sqrt
 import kotlinx.coroutines.flow.collect
@@ -41,28 +43,27 @@ import kotlinx.coroutines.launch
 import org.opentrafficmap.citstogo.pcap.AutoRecording
 import org.opentrafficmap.citstogo.transport.ConnectionDiagnostics
 import org.opentrafficmap.citstogo.transport.ConnectionMode
-import org.opentrafficmap.citstogo.ui.BluetoothAction
 import org.opentrafficmap.citstogo.ui.CitsRoute
-import org.opentrafficmap.citstogo.ui.settings.EnrollmentViewModel
-import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
-import org.opentrafficmap.citstogo.ui.logs.LogsViewModel
-import org.opentrafficmap.citstogo.ui.MainScreenPlatform
 import org.opentrafficmap.citstogo.ui.CitsScreenModels
+import org.opentrafficmap.citstogo.ui.DevicePosition
+import org.opentrafficmap.citstogo.ui.MainScreenPlatform
 import org.opentrafficmap.citstogo.ui.ShellViewModel
-import org.opentrafficmap.citstogo.ui.cam.CamDraft
-import org.opentrafficmap.citstogo.ui.cam.CamViewModel
-import org.opentrafficmap.citstogo.ui.home.ConnectionViewModel
-import org.opentrafficmap.citstogo.ui.intersection.IntersectionViewModel
-import org.opentrafficmap.citstogo.ui.map.MapViewModel
-import org.opentrafficmap.citstogo.ui.pipeline.PipelineViewModel
-import org.opentrafficmap.citstogo.ui.settings.SettingsViewModel
-import org.opentrafficmap.citstogo.ui.stations.StationsViewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import org.opentrafficmap.citstogo.ui.UsbAction
 import org.opentrafficmap.citstogo.ui.UsbPermissionViewModel
+import org.opentrafficmap.citstogo.ui.cam.CamDraft
+import org.opentrafficmap.citstogo.ui.cam.CamViewModel
+import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
+import org.opentrafficmap.citstogo.ui.home.ConnectionViewModel
+import org.opentrafficmap.citstogo.ui.home.ReceiverAccess
+import org.opentrafficmap.citstogo.ui.home.UsbDeviceInfo
+import org.opentrafficmap.citstogo.ui.intersection.IntersectionViewModel
+import org.opentrafficmap.citstogo.ui.logs.LogsViewModel
+import org.opentrafficmap.citstogo.ui.map.MapViewModel
+import org.opentrafficmap.citstogo.ui.pipeline.PipelineViewModel
+import org.opentrafficmap.citstogo.ui.settings.EnrollmentViewModel
+import org.opentrafficmap.citstogo.ui.settings.SettingsViewModel
+import org.opentrafficmap.citstogo.ui.stations.StationsViewModel
 import org.opentrafficmap.citstogo.util.parcelableExtra
-import org.opentrafficmap.citstogo.ui.DevicePosition
 
 class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatform {
     private val app get() = application as CitsApplication
@@ -101,8 +102,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     private val locationManager by lazy { getSystemService(LocationManager::class.java) }
     private val sensorManager by lazy { getSystemService(SensorManager::class.java) }
     private val logger = Logger.getLogger("org.opentrafficmap.citstogo.Activity")
-    private val usbReserved get() = firmware.usbReserved || enrollment.state.value.busy ||
-        connection.permissions.usbDeviceName != null
+    private val usbReserved get() = receiverAccess.usbReserved
 
     private var positionPageActive = false
     private var positionPermissionOffered = false
@@ -123,9 +123,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     private val bluetoothPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
-        val action = connection.permissions.finishBluetooth() ?: return@registerForActivityResult
-        val granted = grants.isNotEmpty() && grants.values.all { it }
-        completeBluetoothPermission(action, granted)
+        receiverAccess.onBluetoothPermissionResult(granted = grants.isNotEmpty() && grants.values.all { it })
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -148,32 +146,41 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         ActivityResultContracts.StartActivityForResult(),
     ) { result -> handleDocument(result) { settingsModel.setAutoRecordFolder(it.toString()) } }
 
-    private fun onUsbPermissionResult(result: UsbPermissionViewModel.Result) {
-        val expected = connection.permissions.usbDeviceName
-        val device = result.device
-        if (device != null && device.deviceName != expected) {
-            // A mismatched or detached receiver cannot inherit the original action.
-            usbGrants.clear()
-            connection.permissions.finishUsb(result.requestId, null)?.let {
-                cancelUsbAction(it, "USB permission returned for a different receiver")
+    /** Carries out [ReceiverAccess]'s decisions with Android calls and the Activity's ViewModels. */
+    private val receiverPlatform: ReceiverAccess.Platform<UsbDevice> = object : ReceiverAccess.Platform<UsbDevice> {
+        override fun info(device: UsbDevice) =
+            UsbDeviceInfo(device.deviceName, device.vendorId, device.productId, usbManager.hasPermission(device))
+        override val selectedDevice get() = connection.selectedDevice
+        override val selectedTransport get() = connection.selectedTransport
+        override val receiverBusy get() = connection.isReceiverBusy
+        override val flashReserved get() = firmware.usbReserved
+        override val enrollmentBusy get() = enrollment.state.value.busy
+        override fun refreshDevices() = this@MainActivity.refreshDevices()
+        override fun selectDevice(device: UsbDevice) = connection.selectDevice(device.deviceName)
+        override fun planPlugInCapture(vendorId: Int, usbReserved: Boolean) = connection.planPlugInCapture(vendorId, usbReserved)
+        override fun requestUsbPermission(device: UsbDevice, requestId: Long) = usbGrants.request(device, requestId)
+        override fun clearUsbGrant() = usbGrants.clear()
+        override fun missingBluetoothPermissions(): List<String> {
+            val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+            } else {
+                listOf(Manifest.permission.ACCESS_FINE_LOCATION)
             }
-            return
+            return permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         }
-        val action = connection.permissions.finishUsb(result.requestId, device?.deviceName)
-        usbGrants.clear()
-        if (action == null) return
-        refreshDevices()
-        if (device == null || !result.granted || !usbManager.hasPermission(device)) {
-            cancelUsbAction(action, "USB permission denied")
-            return
+        override fun requestBluetoothPermissions(missing: List<String>) = bluetoothPermissionLauncher.launch(missing.toTypedArray())
+        override fun startCapture(mode: ConnectionMode, device: UsbDevice?, autoRecord: Boolean?) =
+            connection.startCapture(mode, device?.deviceName, autoRecord)
+        override fun startEnrollment(device: UsbDevice) = enrollment.enroll(device)
+        override fun enrollmentWaiting(forUsb: Boolean) = if (forUsb) enrollment.awaitUsb() else enrollment.awaitBluetooth()
+        override fun enrollmentFailed(reason: String) = enrollment.fail(reason)
+        override fun flashPermissionGranted(device: UsbDevice) {
+            firmware.permissionGranted(device)?.let(::requestFlashPermission)
         }
-        connection.selectDevice(device.deviceName)
-        when (action) {
-            UsbAction.Flash -> firmware.permissionGranted(device)?.let(::requestFlashPermission)
-            UsbAction.Enroll -> enrollment.enroll(device)
-            is UsbAction.Capture -> connection.startCapture(ConnectionMode.USB, device.deviceName, action.autoRecord)
-        }
+        override fun flashFailed(reason: String) = firmware.permissionFailed(reason)
+        override fun show(message: String) = messages.show(message)
     }
+    private val receiverAccess: ReceiverAccess<UsbDevice> by lazy { ReceiverAccess(connection.permissions, receiverPlatform) }
 
     private val usbDeviceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -182,7 +189,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
             ) return
             if (intent.action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
                 val device = intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-                device?.deviceName?.let(::onUsbDetached)
+                device?.deviceName?.let(receiverAccess::onUsbDetached)
             }
             refreshDevices()
             firmware.deviceChanged(connectedEsp32())
@@ -223,7 +230,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                launch { usbGrants.result.collect { it?.let(::onUsbPermissionResult) } }
+                launch {
+                    usbGrants.result.collect { result ->
+                        result?.let { receiverAccess.onUsbPermissionResult(it.requestId, it.device, it.granted) }
+                    }
+                }
                 if (positionPageActive) startOrRequestPosition()
                 try {
                     shell.chrome.map { it.txApproved }.distinctUntilChanged().collect { approved ->
@@ -261,117 +272,19 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         val devices = usbManager.deviceList.values.sortedWith(
             compareByDescending<UsbDevice> { AutoRecording.isReceiver(it.vendorId) }.thenBy { it.deviceName },
         )
-        connection.permissions.usbDeviceName?.takeIf { name -> devices.none { it.deviceName == name } }?.let(::onUsbDetached)
+        receiverAccess.onDevicesListed(devices.map { it.deviceName })
         connection.updateDevices(devices)
         logger.fine("USB inventory: count=${devices.size} selected=${connection.selectedDevice?.deviceName}")
         devices.forEach { logger.fine(ConnectionDiagnostics.usb(it, usbManager)) }
     }
 
-    override fun requestCapture() {
-        if (usbReserved) return
-        when (connection.selectedTransport) {
-            ConnectionMode.BLUETOOTH -> requestBluetoothPermission(BluetoothAction.Capture)
-            ConnectionMode.USB -> requestUsbCapture()
-        }
-    }
+    override fun requestCapture() = receiverAccess.requestCapture()
+
+    override fun requestBluetoothEnrollment() = receiverAccess.requestBluetoothEnrollment()
 
     private fun handlePlugInLaunch(intent: Intent?) {
         if (intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
-        val device = intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
-        val plan = connection.planPlugInCapture(device.vendorId, usbReserved)
-        if (plan.startConnection) {
-            connection.selectDevice(device.deviceName)
-            requestUsbCapture(plan.record)
-        }
-    }
-
-    private fun requestUsbCapture(autoRecord: Boolean? = null) {
-        refreshDevices()
-        val device = connection.selectedDevice
-        if (device == null || usbManager.hasPermission(device)) {
-            connection.startCapture(ConnectionMode.USB, device?.deviceName, autoRecord)
-        } else if (requestUsbPermission(device, UsbAction.Capture(autoRecord))) {
-            messages.show("Requesting USB permission")
-        }
-    }
-
-    override fun requestBluetoothEnrollment() {
-        if (usbReserved) return
-        if (connection.isReceiverBusy) {
-            enrollment.fail("Stop the active connection before enrollment.")
-        } else {
-            requestBluetoothPermission(BluetoothAction.Enroll)
-        }
-    }
-
-    private fun requestBluetoothPermission(action: BluetoothAction) {
-        val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-        } else {
-            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isEmpty()) {
-            completeBluetoothPermission(action, granted = true)
-        } else if (connection.permissions.awaitBluetooth(action)) {
-            if (action == BluetoothAction.Enroll) enrollment.awaitBluetooth()
-            else messages.show("Requesting Bluetooth permission")
-            bluetoothPermissionLauncher.launch(missing.toTypedArray())
-        }
-    }
-
-    private fun completeBluetoothPermission(action: BluetoothAction, granted: Boolean) {
-        when (action) {
-            BluetoothAction.Capture -> {
-                if (!granted) messages.show("Bluetooth permission denied")
-                else if (!usbReserved) connection.startCapture(ConnectionMode.BLUETOOTH)
-            }
-            BluetoothAction.Enroll -> {
-                if (!granted) enrollment.fail("Bluetooth permission was denied. Allow it in Android settings and retry.")
-                else if (connection.isReceiverBusy || firmware.usbReserved) enrollment.fail("Stop the active connection before enrollment.")
-                else requestEnrollmentUsb()
-            }
-        }
-    }
-
-    private fun requestEnrollmentUsb() {
-        val device = connection.selectedDevice
-        when {
-            device == null -> enrollment.fail("Connect CITS-to-go by USB, then try again.")
-            !isEsp32(device) -> enrollment.fail("Select the connected CITS-to-go USB device, then try again.")
-            usbManager.hasPermission(device) -> enrollment.enroll(device)
-            requestUsbPermission(device, UsbAction.Enroll) -> enrollment.awaitUsb()
-        }
-    }
-
-    private fun requestUsbPermission(device: UsbDevice, action: UsbAction): Boolean {
-        val request = connection.permissions.awaitUsb(device.deviceName, action)
-        if (request == null) {
-            cancelUsbAction(action, "Another USB request is pending")
-            return false
-        }
-        return try {
-            usbGrants.request(device, request)
-            true
-        } catch (e: RuntimeException) {
-            connection.permissions.finishUsb(request, device.deviceName)
-            cancelUsbAction(action, e.message ?: "Could not request USB permission")
-            false
-        }
-    }
-
-    private fun onUsbDetached(deviceName: String) {
-        val action = connection.permissions.usbDetached(deviceName) ?: return
-        usbGrants.clear()
-        cancelUsbAction(action, "USB receiver disconnected")
-    }
-
-    private fun cancelUsbAction(action: UsbAction, reason: String) {
-        when (action) {
-            UsbAction.Flash -> firmware.permissionFailed(reason)
-            UsbAction.Enroll -> enrollment.fail(reason)
-            is UsbAction.Capture -> messages.show(reason)
-        }
+        intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)?.let(receiverAccess::onPlugInLaunch)
     }
 
     override fun requestFirmwareFlash() {
@@ -384,14 +297,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     }
 
     private fun requestFlashPermission(device: UsbDevice) {
-        requestUsbPermission(device, UsbAction.Flash)
+        receiverAccess.requestUsbPermission(device, UsbAction.Flash)
     }
 
     private fun connectedEsp32() = usbManager.deviceList.values
-        .filter(::isEsp32).minByOrNull { it.deviceName }
-
-    private fun isEsp32(device: UsbDevice) =
-        AutoRecording.isReceiver(device.vendorId) && device.productId == ESPRESSIF_USB_JTAG_SERIAL_PRODUCT_ID
+        .filter { receiverPlatform.info(it).isEsp32 }.minByOrNull { it.deviceName }
 
     override fun chooseRecording() {
         createRecordingLauncher.launch(
@@ -547,7 +457,6 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     }
 
     private companion object {
-        const val ESPRESSIF_USB_JTAG_SERIAL_PRODUCT_ID = 0x1001
         const val READ_WRITE_DOCUMENT_FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or
             Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
     }

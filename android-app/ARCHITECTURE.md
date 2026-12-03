@@ -55,6 +55,7 @@ flowchart TD
 | `livemap/MapPresentation`, `ui/map/MapLibreSurface` | The map derives marker and detail state on a worker while the page is resumed. The surface owns MapLibre lifecycle, style listeners, cameras and source updates; feature collections are prepared off the UI thread. |
 | `ui/flashing/FirmwareViewModel`, `ui/settings/EnrollmentViewModel` | Own device maintenance workflows and I/O across Activity recreation. The Activity launches Android grants and returns the results; USB grants are matched to a pending device and request. |
 | `MainActivity` | Hosts Compose and adapts Android permission prompts, document pickers, USB inventory, sensors, and window flags. `UsbPermissionViewModel` buffers system USB results until a resumed Activity can handle them. |
+| `ui/home/ReceiverAccess` | Decides who may use the receiver (capture, Bluetooth enrollment, flashing) and which USB or Bluetooth prompt comes next. Plain Kotlin over `PermissionContinuations`; the Activity supplies device data and carries out the decisions through `ReceiverAccess.Platform`. |
 
 ## Data and queue contracts
 
