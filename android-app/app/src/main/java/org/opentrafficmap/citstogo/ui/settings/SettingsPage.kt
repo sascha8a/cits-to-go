@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.sp
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
 import org.opentrafficmap.citstogo.livemap.MapHistoryDays
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
-import org.opentrafficmap.citstogo.ui.color
 import org.opentrafficmap.citstogo.ui.components.DisabledContentAlpha
 import org.opentrafficmap.citstogo.ui.components.citsSwitchColors
 
@@ -157,17 +156,7 @@ internal fun SettingsPage(
 
         Button(
             onClick = {
-                val dimensions = when {
-                    VehicleDimensions.applies(draftSremProfile) -> VehicleDimensions(
-                        lengthDm = VehicleDimensions.parseMeters(draftLength, VehicleDimensions.MAX_LENGTH_DM),
-                        widthDm = VehicleDimensions.parseMeters(draftWidth, VehicleDimensions.MAX_WIDTH_DM),
-                        trailer = draftTrailer,
-                    )
-                    // A cyclist has the trailer setting without a length or width.
-                    VehicleDimensions.hasTrailerSetting(draftSremProfile) ->
-                        VehicleDimensions.UNAVAILABLE.copy(trailer = draftTrailer)
-                    else -> null
-                }
+                val dimensions = VehicleDimensions.fromFields(draftSremProfile, draftLength, draftWidth, draftTrailer)
                 onAction(
                     SettingsAction.Save(SettingsEdit(
                         mqtt = MqttSettingsEdit(

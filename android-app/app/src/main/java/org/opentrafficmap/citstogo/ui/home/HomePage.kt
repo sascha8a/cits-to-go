@@ -46,7 +46,6 @@ import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.ui.HomeUiState
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.R
-import org.opentrafficmap.citstogo.ui.color
 import org.opentrafficmap.citstogo.ui.components.VehicleProfileIcon
 import org.opentrafficmap.citstogo.ui.components.rememberPacketRate
 

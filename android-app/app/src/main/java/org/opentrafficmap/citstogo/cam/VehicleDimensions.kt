@@ -70,6 +70,20 @@ data class VehicleDimensions(
 
         fun hasTrailerSetting(profile: SremProfile): Boolean = profile in TRAILER_PROFILES
 
+        /**
+         * What to store for [profile] from the Settings fields: length and width where they apply, only the trailer
+         * for a cyclist, and nothing for a pedestrian.
+         */
+        fun fromFields(profile: SremProfile, length: String, width: String, trailer: Trailer): VehicleDimensions? = when {
+            applies(profile) -> VehicleDimensions(
+                lengthDm = parseMeters(length, MAX_LENGTH_DM),
+                widthDm = parseMeters(width, MAX_WIDTH_DM),
+                trailer = trailer,
+            )
+            hasTrailerSetting(profile) -> UNAVAILABLE.copy(trailer = trailer)
+            else -> null
+        }
+
         /** Stored size of [profile] or its [defaults], restricted to what the profile can send. */
         fun of(profile: SremProfile, stored: Map<SremProfile, VehicleDimensions>): VehicleDimensions {
             val dimensions = stored[profile] ?: defaults(profile)

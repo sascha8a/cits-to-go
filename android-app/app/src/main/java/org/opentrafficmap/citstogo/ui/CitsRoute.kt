@@ -20,7 +20,8 @@ import org.opentrafficmap.citstogo.ui.stations.DiscoveredStationsPage
 import org.opentrafficmap.citstogo.ui.flashing.FlashingPage
 import org.opentrafficmap.citstogo.ui.home.HomePage
 import org.opentrafficmap.citstogo.ui.intersection.IntersectionViewPage
-import org.opentrafficmap.citstogo.ui.logs.LogsPage
+import org.opentrafficmap.citstogo.ui.logs.LogsRoute
+import org.opentrafficmap.citstogo.ui.logs.LogsViewModel
 import org.opentrafficmap.citstogo.ui.map.MapPage
 import org.opentrafficmap.citstogo.ui.settings.SettingsPage
 import org.opentrafficmap.citstogo.ui.theme.resolveDarkTheme
@@ -49,6 +50,7 @@ internal fun CitsRoute(
     model: MainViewModel,
     enrollment: EnrollmentViewModel,
     firmware: FirmwareViewModel,
+    logs: LogsViewModel,
     platform: MainScreenPlatform,
 ) {
     val chrome by model.chrome.collectAsStateWithLifecycle()
@@ -95,7 +97,7 @@ internal fun CitsRoute(
                 AppPage.Settings -> SettingsRoute(model, enrollment, platform)
                 AppPage.Debug -> DebugRoute(model)
                 AppPage.About -> AboutPage()
-                AppPage.Logs -> LogsPage(modifier)
+                AppPage.Logs -> LogsRoute(logs, modifier)
             }
         }
     }

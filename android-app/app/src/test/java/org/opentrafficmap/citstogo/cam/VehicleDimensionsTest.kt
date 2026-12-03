@@ -142,6 +142,24 @@ class VehicleDimensionsTest {
     }
 
     @Test
+    fun settingsFieldsBecomeTheDimensionsTheProfileCanSend() {
+        val known = VehicleDimensions.Trailer.KNOWN_LENGTH
+        assertEquals(
+            VehicleDimensions(45, 18, known),
+            VehicleDimensions.fromFields(SremProfile.PASSENGER_CAR, "4.5", "1,8", known),
+        )
+        assertEquals(
+            VehicleDimensions(null, 26, VehicleDimensions.Trailer.NONE),
+            VehicleDimensions.fromFields(SremProfile.HEAVY_TRUCK, "", "2.55", VehicleDimensions.Trailer.NONE),
+        )
+        assertEquals(
+            VehicleDimensions.UNAVAILABLE.copy(trailer = known),
+            VehicleDimensions.fromFields(SremProfile.BICYCLE, "4.5", "1.8", known),
+        )
+        assertNull(VehicleDimensions.fromFields(SremProfile.PEDESTRIAN, "4.5", "1.8", known))
+    }
+
+    @Test
     fun camCarriesTheSizeAsTsharkReadsIt() {
         val identity = CamIdentity(stationId = 0x0102_0304, macAddress = byteArrayOf(0x02, 1, 2, 3, 4, 5))
         val position = CamPosition(

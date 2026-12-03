@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.sp
 import org.opentrafficmap.citstogo.R
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
 import org.opentrafficmap.citstogo.srem.SremProfile
-import org.opentrafficmap.citstogo.ui.color
 import org.opentrafficmap.citstogo.ui.components.VehicleProfileIcon
 
 @Composable

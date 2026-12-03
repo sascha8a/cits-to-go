@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
-import org.opentrafficmap.citstogo.ui.color
 
 @Composable
 fun DebugPage(

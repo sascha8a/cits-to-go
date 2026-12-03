@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.sp
 import org.opentrafficmap.citstogo.cam.CamInterval
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.R
-import org.opentrafficmap.citstogo.ui.color
 import org.opentrafficmap.citstogo.ui.components.DisabledContentAlpha
 import org.opentrafficmap.citstogo.ui.components.EventLog
 import org.opentrafficmap.citstogo.ui.components.VehicleProfileSelector

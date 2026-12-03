@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.opentrafficmap.citstogo.R
 import org.opentrafficmap.citstogo.srem.SremProfile
-import org.opentrafficmap.citstogo.ui.color
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 
 /** Icon for the profile's station type; the trailer variant where one exists. */

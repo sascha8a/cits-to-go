@@ -43,7 +43,6 @@ import org.opentrafficmap.citstogo.srem.SremProfile
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.ui.DevicePosition
 import org.opentrafficmap.citstogo.ui.IntersectionSortMode
-import org.opentrafficmap.citstogo.ui.color
 
 private const val INTERSECTION_MAX_ZOOM = 6f
 private const val LANE_TIMING_ZOOM_THRESHOLD = 2.2f

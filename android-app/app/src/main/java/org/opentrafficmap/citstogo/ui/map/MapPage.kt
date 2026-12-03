@@ -55,7 +55,6 @@ import org.opentrafficmap.citstogo.livemap.MarkerDetails
 import org.opentrafficmap.citstogo.livemap.MarkerRef
 import org.opentrafficmap.citstogo.station.DiscoveredStation
 import org.opentrafficmap.citstogo.ui.MapUiState
-import org.opentrafficmap.citstogo.ui.color
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 
 /** Page controls and marker selection; MapLibre owns only the surface underneath them. */

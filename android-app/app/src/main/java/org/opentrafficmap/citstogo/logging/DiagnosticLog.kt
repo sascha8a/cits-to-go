@@ -75,3 +75,10 @@ object AppLogging {
         appLogger.level = Level.ALL
     }
 }
+
+/** Writes [entries] as the plain-text report the Logs page exports. */
+fun writeDiagnosticReport(out: Appendable, entries: List<DiagnosticEntry>, appVersion: String, platform: String) {
+    out.appendLine("C-ITS to go $appVersion; session diagnostic log (UTC)")
+    out.appendLine(platform)
+    entries.forEach { out.appendLine(it.asText()) }
+}

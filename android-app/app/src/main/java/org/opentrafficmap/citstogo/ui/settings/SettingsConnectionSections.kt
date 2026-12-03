@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.R
-import org.opentrafficmap.citstogo.ui.color
 import org.opentrafficmap.citstogo.ui.components.citsSwitchColors
 
 @Composable

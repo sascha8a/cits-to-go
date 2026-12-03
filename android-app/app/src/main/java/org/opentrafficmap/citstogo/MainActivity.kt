@@ -45,6 +45,7 @@ import org.opentrafficmap.citstogo.ui.BluetoothAction
 import org.opentrafficmap.citstogo.ui.CitsRoute
 import org.opentrafficmap.citstogo.ui.settings.EnrollmentViewModel
 import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
+import org.opentrafficmap.citstogo.ui.logs.LogsViewModel
 import org.opentrafficmap.citstogo.ui.MainScreenPlatform
 import org.opentrafficmap.citstogo.ui.MainViewModel
 import org.opentrafficmap.citstogo.ui.UsbAction
@@ -56,6 +57,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     private val app get() = application as CitsApplication
     private val enrollment: EnrollmentViewModel by viewModels()
     private val firmware: FirmwareViewModel by viewModels()
+    private val logs: LogsViewModel by viewModels()
     private val usbGrants: UsbPermissionViewModel by viewModels()
     private val model: MainViewModel by viewModels { MainViewModel.factory(app.sessions, app.settings) }
     private val usbManager by lazy { getSystemService(UsbManager::class.java) }
@@ -164,7 +166,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         }
         firmware.deviceChanged(connectedEsp32())
         observePlatformState()
-        setContent { CitsRoute(model, enrollment, firmware, this) }
+        setContent { CitsRoute(model, enrollment, firmware, logs, this) }
     }
 
     private fun observePlatformState() {

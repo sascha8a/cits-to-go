@@ -51,7 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.opentrafficmap.citstogo.BuildConfig
 import org.opentrafficmap.citstogo.R
-import org.opentrafficmap.citstogo.ui.color
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.update.CodebergAppUpdateChecker
 

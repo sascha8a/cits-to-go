@@ -47,7 +47,6 @@ import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.ui.FirmwareFlashingPhase
 import org.opentrafficmap.citstogo.ui.FirmwareFlashingState
 import org.opentrafficmap.citstogo.ui.TxApprovalSlider
-import org.opentrafficmap.citstogo.ui.color
 import org.opentrafficmap.citstogo.ui.components.ActivityRow
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -241,3 +241,21 @@ sealed class StationFilter {
 }
 
 internal val END_OF_DAY: LocalTime = LocalTime.of(23, 59, 59, 999_000_000)
+
+/** The count filter's bound fields as typed. A blank bound is open. */
+data class CountRangeInput(val min: Long?, val max: Long?, val error: Error?) {
+    enum class Error { NotWholeNumbers, Reversed }
+
+    companion object {
+        fun parse(minText: String, maxText: String): CountRangeInput {
+            val min = minText.trim().toLongOrNull()
+            val max = maxText.trim().toLongOrNull()
+            val error = when {
+                (minText.isNotBlank() && min == null) || (maxText.isNotBlank() && max == null) -> Error.NotWholeNumbers
+                min != null && max != null && min > max -> Error.Reversed
+                else -> null
+            }
+            return CountRangeInput(min, max, error)
+        }
+    }
+}

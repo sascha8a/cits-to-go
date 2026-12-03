@@ -1,7 +1,7 @@
 package org.opentrafficmap.citstogo.ui.logs
 
+import android.net.Uri
 import android.widget.Toast
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -21,61 +21,42 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.opentrafficmap.citstogo.logging.AppLogging
+import org.opentrafficmap.citstogo.logging.DiagnosticEntry
 import org.opentrafficmap.citstogo.logging.LogSeverity
-import java.util.logging.Level
-import java.util.logging.Logger
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import org.opentrafficmap.citstogo.BuildConfig
 import org.opentrafficmap.citstogo.R
-import org.opentrafficmap.citstogo.ui.color
 
 private val logTimeFormat = DateTimeFormatter.ofPattern("HH:mm:ss.SSS").withZone(ZoneOffset.UTC)
 private val logDateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC)
 
 @Composable
-fun LogsPage(modifier: Modifier = Modifier) {
-    val history = AppLogging.history
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var entries by remember { mutableStateOf(history.entries.value) }
-    LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            history.entries.collect { entries = it }
+internal fun LogsRoute(logs: LogsViewModel, modifier: Modifier = Modifier) {
+    val entries by logs.entries.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(logs) {
+        logs.exported.collect { written ->
+            val message = if (written) R.string.logs_export_success else R.string.logs_export_error
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
     }
+    LogsPage(entries, onExport = logs::export, onClear = logs::clear, modifier = modifier)
+}
+
+@Composable
+fun LogsPage(
+    entries: List<DiagnosticEntry>,
+    onExport: (Uri) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var minimum by rememberSaveable { mutableStateOf(LogSeverity.DEBUG) }
     val visible = remember(entries, minimum) { entries.asReversed().filter { it.severity >= minimum } }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) {
-            val snapshot = history.entries.value
-            scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val stream = context.contentResolver.openOutputStream(uri) ?: error("No output stream")
-                        stream.bufferedWriter().use { writer ->
-                            writer.appendLine("C-ITS to go ${BuildConfig.VERSION_NAME}; session diagnostic log (UTC)")
-                            writer.appendLine("Android ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}; ${Build.MANUFACTURER} ${Build.MODEL}")
-                            snapshot.forEach { writer.appendLine(it.asText()) }
-                        }
-                    }
-                }
-                result.exceptionOrNull()?.let {
-                    Logger.getLogger("org.opentrafficmap.citstogo.Logs").log(Level.WARNING, "Log export failed", it)
-                }
-                Toast.makeText(context, if (result.isSuccess) R.string.logs_export_success else R.string.logs_export_error, Toast.LENGTH_LONG).show()
-            }
-        }
+        if (uri != null) onExport(uri)
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -85,7 +66,7 @@ fun LogsPage(modifier: Modifier = Modifier) {
                 fontFamily = FontFamily.Monospace,
             )
             TextButton(onClick = { export.launch("cits-logs-${System.currentTimeMillis()}.txt") }) { Text(stringResource(R.string.logs_export)) }
-            TextButton(onClick = history::clear) { Text(stringResource(R.string.logs_clear)) }
+            TextButton(onClick = onClear) { Text(stringResource(R.string.logs_clear)) }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(LogSeverity.entries) { severity ->

@@ -68,4 +68,22 @@ class DiagnosticLogTest {
         Logger.getLogger("org.opentrafficmap.citstogo.Test").fine("debug callback")
         assertEquals(1, AppLogging.history.entries.value.count { it.message == "debug callback" })
     }
+
+    @Test fun `report starts with the version and platform lines then one line per entry`() {
+        val entries = listOf(
+            DiagnosticEntry(1, java.time.Instant.parse("2026-01-02T03:04:05Z"), LogSeverity.INFO, "a", "first"),
+            DiagnosticEntry(2, java.time.Instant.parse("2026-01-02T03:04:06Z"), LogSeverity.ERROR, "b", "second"),
+        )
+        val report = StringBuilder().also { writeDiagnosticReport(it, entries, "1.2.3", "Android 15 API 35; Test Device") }
+
+        assertEquals(
+            listOf(
+                "C-ITS to go 1.2.3; session diagnostic log (UTC)",
+                "Android 15 API 35; Test Device",
+                "2026-01-02T03:04:05Z INFO [a] first",
+                "2026-01-02T03:04:06Z ERROR [b] second",
+            ),
+            report.lines().dropLast(1),
+        )
+    }
 }

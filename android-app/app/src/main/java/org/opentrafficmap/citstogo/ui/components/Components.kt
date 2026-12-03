@@ -37,7 +37,6 @@ import kotlinx.coroutines.delay
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.ui.ActivityLevel
 import org.opentrafficmap.citstogo.ui.ActivityLogEntry
-import org.opentrafficmap.citstogo.ui.color
 
 /** Material's disabled-content alpha. */
 internal const val DisabledContentAlpha = 0.38f

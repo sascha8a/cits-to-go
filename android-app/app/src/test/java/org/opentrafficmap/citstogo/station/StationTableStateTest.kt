@@ -328,4 +328,13 @@ class StationTableStateTest {
 
     private fun columnFor(type: ItsPacketType): StationColumn =
         requireNotNull(StationColumn.packetTypes.firstOrNull { it.packetType == type })
+
+    @Test
+    fun countFilterBoundsAreWholeNumbersInOrder() {
+        assertEquals(CountRangeInput(1, null, null), CountRangeInput.parse(" 1 ", ""))
+        assertEquals(CountRangeInput(0, 0, null), CountRangeInput.parse("0", "0"))
+        assertEquals(CountRangeInput.Error.NotWholeNumbers, CountRangeInput.parse("1.5", "").error)
+        assertEquals(CountRangeInput.Error.NotWholeNumbers, CountRangeInput.parse("", "many").error)
+        assertEquals(CountRangeInput.Error.Reversed, CountRangeInput.parse("5", "2").error)
+    }
 }

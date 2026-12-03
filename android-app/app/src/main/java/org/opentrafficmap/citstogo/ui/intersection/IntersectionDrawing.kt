@@ -40,7 +40,6 @@ import org.opentrafficmap.citstogo.intersection.selectableLaneIds
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import org.opentrafficmap.citstogo.R
 import org.opentrafficmap.citstogo.ui.DevicePosition
-import org.opentrafficmap.citstogo.ui.color
 
 private const val LANE_TIMING_ZOOM_THRESHOLD = 2.2f
 

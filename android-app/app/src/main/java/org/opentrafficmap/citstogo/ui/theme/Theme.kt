@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import org.opentrafficmap.citstogo.R
-import org.opentrafficmap.citstogo.ui.color
 
 /** App roles that Material's color scheme has no slot for. Values come from `res/values(-night)/colors.xml`. */
 @Immutable

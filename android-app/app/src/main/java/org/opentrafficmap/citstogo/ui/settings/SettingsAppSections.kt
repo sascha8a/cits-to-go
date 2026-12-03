@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.sp
 import org.opentrafficmap.citstogo.livemap.LiveMapModel
 import org.opentrafficmap.citstogo.livemap.MapStationTimeout
 import org.opentrafficmap.citstogo.R
-import org.opentrafficmap.citstogo.ui.color
 import org.opentrafficmap.citstogo.ui.components.citsSwitchColors
 import org.opentrafficmap.citstogo.ui.theme.ThemeMode
 

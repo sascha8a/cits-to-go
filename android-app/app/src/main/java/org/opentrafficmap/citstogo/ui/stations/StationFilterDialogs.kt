@@ -64,10 +64,10 @@ import kotlin.math.roundToInt
 import org.opentrafficmap.citstogo.station.END_OF_DAY
 import org.opentrafficmap.citstogo.station.StationColumn
 import org.opentrafficmap.citstogo.station.StationColumnKind
+import org.opentrafficmap.citstogo.station.CountRangeInput
 import org.opentrafficmap.citstogo.station.StationFilter
 import org.opentrafficmap.citstogo.station.TextMatchMode
 import org.opentrafficmap.citstogo.station.TimeShortcut
-import org.opentrafficmap.citstogo.ui.color
 
 /** Filter editor for one column; the controls depend on [StationColumn.kind]. */
 @Composable
@@ -187,14 +187,13 @@ private fun StationCountFilterDialog(
     val stored = initialFilter as? StationFilter.NumberRange
     var minText by remember(column) { mutableStateOf(stored?.min?.toString().orEmpty()) }
     var maxText by remember(column) { mutableStateOf(stored?.max?.toString().orEmpty()) }
-    val min = minText.trim().toLongOrNull()
-    val max = maxText.trim().toLongOrNull()
-    val notWholeNumbers = (minText.isNotBlank() && min == null) || (maxText.isNotBlank() && max == null)
-    val reversed = min != null && max != null && min > max
+    val input = CountRangeInput.parse(minText, maxText)
+    val min = input.min
+    val max = input.max
     StationFilterDialogScaffold(
         column = column,
         hasStoredFilter = initialFilter != null,
-        confirmEnabled = !notWholeNumbers && !reversed,
+        confirmEnabled = input.error == null,
         onApply = { onApply(StationFilter.NumberRange(min = min, max = max)) },
         onClear = onClear,
         onDismiss = onDismiss,
@@ -223,9 +222,10 @@ private fun StationCountFilterDialog(
             StationNumberField(minText, { minText = it }, "At least", Modifier.weight(1f))
             StationNumberField(maxText, { maxText = it }, "At most", Modifier.weight(1f))
         }
-        when {
-            notWholeNumbers -> StationFilterError("Counts are whole numbers.")
-            reversed -> StationFilterError("The minimum must not be above the maximum.")
+        when (input.error) {
+            CountRangeInput.Error.NotWholeNumbers -> StationFilterError("Counts are whole numbers.")
+            CountRangeInput.Error.Reversed -> StationFilterError("The minimum must not be above the maximum.")
+            null -> Unit
         }
         Text(
             "Leave a bound empty to keep the range open there.",

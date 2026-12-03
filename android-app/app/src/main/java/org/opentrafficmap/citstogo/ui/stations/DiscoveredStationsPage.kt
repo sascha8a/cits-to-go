@@ -74,7 +74,6 @@ import org.opentrafficmap.citstogo.station.StationTableState
 import org.opentrafficmap.citstogo.station.StationTime
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.R
-import org.opentrafficmap.citstogo.ui.color
 
 /** Sortable, filterable, resizable table of discovered stations. */
 @Composable
