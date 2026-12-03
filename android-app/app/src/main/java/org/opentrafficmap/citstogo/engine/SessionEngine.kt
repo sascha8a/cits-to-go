@@ -90,7 +90,7 @@ internal class SessionEngine(
     private val autoUnplugStop = Runnable {
         if (sources.state.value.shouldStopAfterUnplug) stopEverything(AutoRecording.UNPLUGGED_NOTICE)
     }
-    private var lastPacketStatusElapsedMs = 0L
+    private var lastPacketCommitElapsedMs = 0L
     private var lastTxQueueFullStatusElapsedMs = 0L
     private var nextTxRequestId = 1L
     private val srem: SremController = SremController(
@@ -554,7 +554,8 @@ internal class SessionEngine(
         consumeObservation("Map", observationMetrics.map) { liveMapStore.accept(observation) }
         observation.its?.let { its -> observationMetrics.srem.measure { srem.observe(its) } }
         lastPacketSummary = observation.summary
-        if (shouldPublishPacketStatus()) publishStatus("Packet ${observation.summary}")
+        // Commit state at a bounded rate so live counters stay fresh; no message, so no snackbar.
+        if (packetCommitDue()) publishStatus(null)
     }
 
     private fun startReplay(command: SessionCommand.Replay) {
@@ -694,7 +695,7 @@ internal class SessionEngine(
         }
         lastTxSummary = summary
         lastError = if (result.successful) "" else summary
-        publishStatus("TX $summary")
+        publishStatus(null)
     }
 
     private fun revokeTxApproval() {
@@ -712,10 +713,11 @@ internal class SessionEngine(
         publishStatus("TX approval revoked")
     }
 
-    private fun shouldPublishPacketStatus(): Boolean {
+    /** Rate-limits reception-driven state commits: fresh counters without flooding repository collectors. */
+    private fun packetCommitDue(): Boolean {
         val now = SystemClock.elapsedRealtime()
-        if (lastPacketStatusElapsedMs != 0L && now - lastPacketStatusElapsedMs < PACKET_STATUS_INTERVAL_MS) return false
-        lastPacketStatusElapsedMs = now
+        if (lastPacketCommitElapsedMs != 0L && now - lastPacketCommitElapsedMs < PACKET_COMMIT_INTERVAL_MS) return false
+        lastPacketCommitElapsedMs = now
         return true
     }
 
@@ -845,9 +847,7 @@ internal class SessionEngine(
     private fun publishStatus(log: String?) {
         if (!log.isNullOrBlank()) {
             lastLog = log
-            if (!log.startsWith("Packet ") && !log.startsWith("TX ")) {
-                logger.log(if (log == lastError) java.util.logging.Level.SEVERE else java.util.logging.Level.INFO, log)
-            }
+            logger.log(if (log == lastError) java.util.logging.Level.SEVERE else java.util.logging.Level.INFO, log)
         }
         refreshIntersectionSnapshots()
         val publisherState = publisher?.state() ?: PublisherState(error = publisherStartupError)
@@ -1001,7 +1001,7 @@ internal class SessionEngine(
 
         private const val AUTO_UNPLUG_STOP_MS = 10_000L
         private const val MAINTENANCE_INTERVAL_MS = 2_000L
-        private const val PACKET_STATUS_INTERVAL_MS = 100L
+        private const val PACKET_COMMIT_INTERVAL_MS = 100L
         private const val TX_QUEUE_FULL_STATUS_INTERVAL_MS = 1_000L
         private const val LIVE_MAP_SNAPSHOT_INTERVAL_MS = 1_000L
     }
