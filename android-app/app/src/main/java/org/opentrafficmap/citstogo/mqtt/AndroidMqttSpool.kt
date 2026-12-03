@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.mqtt
 
 import android.content.Context
 import java.io.File

@@ -7,8 +7,8 @@ import java.util.Locale
 import kotlin.math.roundToLong
 import org.opentrafficmap.citstogo.IntersectionSortMode
 import org.opentrafficmap.citstogo.ThemeMode
-import org.opentrafficmap.citstogo.bridge.AutoRecording
-import org.opentrafficmap.citstogo.bridge.ConnectionMode
+import org.opentrafficmap.citstogo.pcap.AutoRecording
+import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.cam.CamInterval
 import org.opentrafficmap.citstogo.cam.CamIdentity
 import org.opentrafficmap.citstogo.cam.VehicleDimensions

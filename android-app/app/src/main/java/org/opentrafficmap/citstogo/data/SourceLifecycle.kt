@@ -2,7 +2,7 @@ package org.opentrafficmap.citstogo.data
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.opentrafficmap.citstogo.bridge.ConnectionMode
+import org.opentrafficmap.citstogo.transport.ConnectionMode
 
 data class CaptureIntent(val mode: ConnectionMode, val automatic: Boolean)
 

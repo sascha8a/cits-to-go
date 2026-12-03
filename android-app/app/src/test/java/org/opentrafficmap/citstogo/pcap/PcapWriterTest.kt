@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.pcap
 
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertArrayEquals

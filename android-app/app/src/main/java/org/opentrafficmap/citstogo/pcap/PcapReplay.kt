@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.pcap
 
 import java.io.EOFException
 import java.io.InputStream

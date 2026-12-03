@@ -1,6 +1,6 @@
 package org.opentrafficmap.citstogo.data
 
-import org.opentrafficmap.citstogo.bridge.BleDebugParameters
+import org.opentrafficmap.citstogo.transport.BleDebugParameters
 import org.opentrafficmap.citstogo.intersection.IntersectionDiagnostics
 import org.opentrafficmap.citstogo.protocol.FirmwareStatistics
 

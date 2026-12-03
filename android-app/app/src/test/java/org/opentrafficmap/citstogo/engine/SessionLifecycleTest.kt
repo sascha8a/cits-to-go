@@ -2,7 +2,7 @@ package org.opentrafficmap.citstogo.engine
 
 import org.junit.Assert.*
 import org.junit.Test
-import org.opentrafficmap.citstogo.bridge.ConnectionMode
+import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.data.*
 
 class SessionLifecycleTest {

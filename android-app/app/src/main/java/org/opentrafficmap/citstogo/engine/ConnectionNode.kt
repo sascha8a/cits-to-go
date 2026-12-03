@@ -7,7 +7,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.opentrafficmap.citstogo.bridge.CtgByteTransport
+import org.opentrafficmap.citstogo.transport.CtgByteTransport
 import org.opentrafficmap.citstogo.protocol.*
 
 internal data class TxEnvelope(val requestId: Long, val packet: ByteArray)

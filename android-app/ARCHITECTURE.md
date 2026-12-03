@@ -32,9 +32,9 @@ flowchart TD
 
 | Package / class | Responsibility |
 | --- | --- |
-| `bridge/CitsBridgeService` | Android lifecycle, command decoding and foreground-service hosting. No packet processing or UI-state reconstruction. |
+| `service/CitsBridgeService` | Android lifecycle, command decoding and foreground-service hosting. No packet processing or UI-state reconstruction. |
 | `engine/SessionEngine` | Serializes commands and node events, chooses routing and retry behavior, owns the shared TX queue, and commits a typed `SessionSnapshot`. Each service instance has a distinct Handler; `SessionRunQueue` orders service runs across suspended startup and teardown. |
-| `bridge/AndroidSessionTransports`, `AndroidCamLocation`, `AndroidPcapDocuments` | Own Android USB events and permission requests, CAM location subscriptions, and document-provider calls. The engine receives typed USB events and replay/recorder workers open document streams. |
+| `transport/AndroidSessionTransports`, `service/AndroidCamLocation`, `pcap/AndroidPcapDocuments` | Own Android USB events and permission requests, CAM location subscriptions, and document-provider calls. The engine receives typed USB events and replay/recorder workers open document streams. |
 | `engine/StationHistoryWriter`, `data/StationHistoryStorage` | Restore history before session commands run, and encode and write detached checkpoints on an I/O worker. One pending checkpoint can be replaced by a newer complete one; the active write always precedes it. |
 | `data/SourceLifecycle` | Models the exclusive source choice and its typed transitions. A live intent survives an individual USB/BLE attempt. Attempt and replay generation IDs reject late transitions. |
 | `engine/ConnectionNode` | One USB/BLE attempt, transport lifetime, one CTG parser, reader and ordered TX worker. A closed attempt is never reused. |
@@ -43,7 +43,7 @@ flowchart TD
 | `engine/RecorderNode` | Asynchronous document creation/open, ordered frame writing, periodic flush, and finalization. A replacement waits for the previous writer to close before opening its destination. |
 | `engine/MqttPublisherNode` | Independently supervised spool and network workers, bounded enqueue, retry/backoff, client ownership and error/counter state. |
 | `engine/CamController`, `SremController` | Own CAM scheduling/location state and SREM request/response lifecycle. Both hand off through the coordinator's connection-scoped, approval-checked TX path. |
-| `engine/HostPolicy`, `ForegroundResources` | Derive and apply foreground service type, wake lock, and service retention. Finalizing recording can keep the service alive after the source stops. |
+| `engine/HostPolicy`, `service/ForegroundResources` | Derive and apply foreground service type, wake lock, and service retention. Finalizing recording can keep the service alive after the source stops. |
 | `engine/ObservationDecoder`, `ObservationStoreNodes` | Decode once, deliver typed observations independently to station, intersection and map stores. |
 | `data/SessionRepository` | Application-owned read-only session StateFlow, feature-specific flows and command API; rejects updates from a replaced service owner. |
 | `data/SessionIntentCodec` | Android Intent adapter for service launch; no Intent or broadcast-based feature state in the ViewModel. |

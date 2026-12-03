@@ -47,7 +47,7 @@
 
         <!-- stopWithTask: swiping the app away stops the capture (via onDestroy). -->
         <service
-            android:name=".bridge.CitsBridgeService"
+            android:name=".service.CitsBridgeService"
             android:exported="false"
             android:stopWithTask="true"
             android:foregroundServiceType="connectedDevice|dataSync|location" />

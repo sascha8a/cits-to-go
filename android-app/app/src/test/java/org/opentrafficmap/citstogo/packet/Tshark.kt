@@ -7,7 +7,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
-import org.opentrafficmap.citstogo.bridge.PcapWriter
+import org.opentrafficmap.citstogo.pcap.PcapWriter
 
 /** The Wireshark `tshark` dissector as the reference for packet tests. Set `TSHARK` to use another binary. */
 internal object Tshark {

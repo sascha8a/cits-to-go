@@ -13,7 +13,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.opentrafficmap.citstogo.*
-import org.opentrafficmap.citstogo.bridge.UsbCdcSerial
+import org.opentrafficmap.citstogo.transport.UsbCdcSerial
 import org.opentrafficmap.citstogo.data.SessionCommand
 import org.opentrafficmap.citstogo.flashing.*
 

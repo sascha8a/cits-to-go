@@ -10,10 +10,10 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import org.opentrafficmap.citstogo.data.BrokerPhase
 import org.opentrafficmap.citstogo.data.WriterPhase
-import org.opentrafficmap.citstogo.bridge.CtgByteTransport
-import org.opentrafficmap.citstogo.bridge.PcapReader
-import org.opentrafficmap.citstogo.bridge.MqttSpool
-import org.opentrafficmap.citstogo.bridge.SpoolOffsets
+import org.opentrafficmap.citstogo.transport.CtgByteTransport
+import org.opentrafficmap.citstogo.pcap.PcapReader
+import org.opentrafficmap.citstogo.mqtt.MqttSpool
+import org.opentrafficmap.citstogo.mqtt.SpoolOffsets
 import org.opentrafficmap.citstogo.protocol.CitsPacket
 
 internal object EngineScenarios {

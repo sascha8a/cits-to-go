@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import org.opentrafficmap.citstogo.*
-import org.opentrafficmap.citstogo.bridge.AutoRecording
-import org.opentrafficmap.citstogo.bridge.ConnectionMode
+import org.opentrafficmap.citstogo.pcap.AutoRecording
+import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.cam.CamInterval
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
 import org.opentrafficmap.citstogo.data.AppSettings

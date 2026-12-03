@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.mqtt
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

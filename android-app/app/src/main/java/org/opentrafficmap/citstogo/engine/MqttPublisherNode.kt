@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.opentrafficmap.citstogo.data.BrokerPhase
 import org.opentrafficmap.citstogo.data.PublisherState
-import org.opentrafficmap.citstogo.bridge.MiniMqttClient
-import org.opentrafficmap.citstogo.bridge.MqttSpool
+import org.opentrafficmap.citstogo.mqtt.MiniMqttClient
+import org.opentrafficmap.citstogo.mqtt.MqttSpool
 
 internal data class MqttConfiguration(val uri: String, val nodeId: String, val batchThreshold: Int, val maxAgeMs: Long)
 internal data class BrokerState(val phase: BrokerPhase, val error: String? = null)

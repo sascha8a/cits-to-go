@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.pcap
 
 import android.content.ContentResolver
 import android.net.Uri

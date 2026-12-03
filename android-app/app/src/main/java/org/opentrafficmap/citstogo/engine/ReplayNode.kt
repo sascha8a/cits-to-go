@@ -6,8 +6,8 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.opentrafficmap.citstogo.bridge.PcapReader
-import org.opentrafficmap.citstogo.bridge.PcapReplay
+import org.opentrafficmap.citstogo.pcap.PcapReader
+import org.opentrafficmap.citstogo.pcap.PcapReplay
 import org.opentrafficmap.citstogo.protocol.CitsPacket
 
 internal enum class PlaybackPhase { Created, Opening, Playing, Complete, Failed, Closed }

@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.transport
 
 import android.Manifest
 import android.app.PendingIntent
@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import java.util.logging.Level
 import java.util.logging.Logger
+import org.opentrafficmap.citstogo.pcap.AutoRecording
 import org.opentrafficmap.citstogo.util.parcelableExtra
 
 internal class UsbReceiverDevice(internal val device: UsbDevice) {
@@ -60,7 +61,7 @@ internal class AndroidSessionTransports(private val context: Context) {
 
     fun requestUsbPermission(receiver: UsbReceiverDevice) {
         logger.info("Requesting USB permission from service: ${ConnectionDiagnostics.usb(receiver.device, usb)}")
-        val intent = Intent(CitsBridgeService.ACTION_USB_PERMISSION).setPackage(context.packageName)
+        val intent = Intent(ACTION_USB_PERMISSION).setPackage(context.packageName)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
         runCatching {
@@ -75,7 +76,7 @@ internal class AndroidSessionTransports(private val context: Context) {
                 val event = when (intent.action) {
                     UsbManager.ACTION_USB_DEVICE_ATTACHED -> UsbEvent.Attached(device?.let(::UsbReceiverDevice))
                     UsbManager.ACTION_USB_DEVICE_DETACHED -> UsbEvent.Detached(device?.deviceName)
-                    CitsBridgeService.ACTION_USB_PERMISSION -> {
+                    ACTION_USB_PERMISSION -> {
                         logger.info("USB permission result: granted=${intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)}")
                         UsbEvent.PermissionResult(device?.deviceName)
                     }
@@ -87,7 +88,7 @@ internal class AndroidSessionTransports(private val context: Context) {
         val filter = IntentFilter().apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-            addAction(CitsBridgeService.ACTION_USB_PERMISSION)
+            addAction(ACTION_USB_PERMISSION)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.registerReceiver(receiver, filter, null, handler, Context.RECEIVER_NOT_EXPORTED)
@@ -100,5 +101,6 @@ internal class AndroidSessionTransports(private val context: Context) {
 
     private companion object {
         const val USB_PERMISSION_REQUEST_CODE = 23
+        const val ACTION_USB_PERMISSION = "org.opentrafficmap.citstogo.action.USB_PERMISSION"
     }
 }

@@ -2,7 +2,7 @@ package org.opentrafficmap.citstogo
 
 import org.opentrafficmap.citstogo.util.sourceLabel
 import org.opentrafficmap.citstogo.data.*
-import org.opentrafficmap.citstogo.bridge.ConnectionMode
+import org.opentrafficmap.citstogo.transport.ConnectionMode
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement

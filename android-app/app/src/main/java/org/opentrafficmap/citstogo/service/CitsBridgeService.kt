@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.service
 
 import android.app.Service
 import android.content.Intent
@@ -14,9 +14,11 @@ import kotlinx.coroutines.yield
 import org.opentrafficmap.citstogo.CitsApplication
 import org.opentrafficmap.citstogo.data.SessionCommand
 import org.opentrafficmap.citstogo.data.SessionIntentCodec
-import org.opentrafficmap.citstogo.engine.ForegroundResources
 import org.opentrafficmap.citstogo.engine.SessionEngine
 import org.opentrafficmap.citstogo.engine.SessionRunQueue
+import org.opentrafficmap.citstogo.mqtt.openAndroidMqttSpool
+import org.opentrafficmap.citstogo.pcap.AndroidPcapDocuments
+import org.opentrafficmap.citstogo.transport.AndroidSessionTransports
 
 /** Android lifecycle adapter; all session work and mutable state belong to SessionEngine. */
 class CitsBridgeService : Service() {
@@ -103,7 +105,6 @@ class CitsBridgeService : Service() {
         const val ACTION_SEND_SREM = "org.opentrafficmap.citstogo.action.SEND_SREM"
         const val ACTION_REVOKE_TX_APPROVAL = "org.opentrafficmap.citstogo.action.REVOKE_TX_APPROVAL"
         const val ACTION_CLEAR_DISCOVERED_STATIONS = "org.opentrafficmap.citstogo.action.CLEAR_DISCOVERED_STATIONS"
-        const val ACTION_USB_PERMISSION = "org.opentrafficmap.citstogo.action.USB_PERMISSION"
 
         const val EXTRA_CONNECTION_MODE = "connectionMode"
         const val EXTRA_DEVICE_NAME = "deviceName"
@@ -129,8 +130,5 @@ class CitsBridgeService : Service() {
         const val EXTRA_SREM_HEADING = "sremHeading"
         const val EXTRA_SREM_POSITION_ACCURATE = "sremPositionAccurate"
         const val EXTRA_SREM_PROFILE = "sremProfile"
-
-        const val INTERSECTION_MAX_AGE_MS = 30_000L
-
     }
 }

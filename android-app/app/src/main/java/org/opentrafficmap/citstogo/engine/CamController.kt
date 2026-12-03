@@ -5,7 +5,7 @@ import android.os.Handler
 import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.opentrafficmap.citstogo.bridge.AndroidCamLocation
+import org.opentrafficmap.citstogo.service.AndroidCamLocation
 import org.opentrafficmap.citstogo.cam.*
 import org.opentrafficmap.citstogo.data.AppSettings
 import org.opentrafficmap.citstogo.data.CamPhase

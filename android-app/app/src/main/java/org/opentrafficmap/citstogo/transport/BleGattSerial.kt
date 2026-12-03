@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.transport
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice

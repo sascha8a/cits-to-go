@@ -38,9 +38,9 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import org.opentrafficmap.citstogo.bridge.AutoRecording
-import org.opentrafficmap.citstogo.bridge.ConnectionDiagnostics
-import org.opentrafficmap.citstogo.bridge.ConnectionMode
+import org.opentrafficmap.citstogo.pcap.AutoRecording
+import org.opentrafficmap.citstogo.transport.ConnectionDiagnostics
+import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.ui.BluetoothAction
 import org.opentrafficmap.citstogo.ui.CitsRoute
 import org.opentrafficmap.citstogo.ui.EnrollmentViewModel

@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.pcap
 
 /** Per-frame radio metadata; null when not measured. */
 data class RadioInformation(

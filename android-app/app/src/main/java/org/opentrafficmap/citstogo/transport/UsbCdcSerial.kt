@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.transport
 
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice

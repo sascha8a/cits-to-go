@@ -5,7 +5,7 @@ import org.opentrafficmap.citstogo.DevicePosition
 import org.opentrafficmap.citstogo.IntersectionSortMode
 import org.opentrafficmap.citstogo.ThemeMode
 import org.opentrafficmap.citstogo.TxApprovalPromptState
-import org.opentrafficmap.citstogo.bridge.ConnectionMode
+import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
 import org.opentrafficmap.citstogo.data.SessionRuntime
 import org.opentrafficmap.citstogo.data.SettingsEdit

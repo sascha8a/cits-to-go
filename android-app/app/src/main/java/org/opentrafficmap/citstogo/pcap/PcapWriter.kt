@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.pcap
 
 import org.opentrafficmap.citstogo.protocol.CitsPacket
 import java.io.BufferedOutputStream

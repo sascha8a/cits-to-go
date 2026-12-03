@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.bridge
+package org.opentrafficmap.citstogo.mqtt
 
 import java.io.BufferedOutputStream
 import java.io.Closeable

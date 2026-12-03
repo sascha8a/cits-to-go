@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.opentrafficmap.citstogo.CitsApplication
-import org.opentrafficmap.citstogo.bridge.BluetoothEnrollment
+import org.opentrafficmap.citstogo.transport.BluetoothEnrollment
 
 internal sealed class EnrollmentState(val message: String) {
     data object Idle : EnrollmentState("")

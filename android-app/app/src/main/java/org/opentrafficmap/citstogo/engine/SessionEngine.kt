@@ -1,21 +1,30 @@
 package org.opentrafficmap.citstogo.engine
 
+import android.os.Handler
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
-import org.opentrafficmap.citstogo.bridge.*
-import org.opentrafficmap.citstogo.data.*
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.INTERSECTION_MAX_AGE_MS
-import android.os.Handler
-import android.os.SystemClock
 import org.opentrafficmap.citstogo.BuildConfig
 import org.opentrafficmap.citstogo.cam.ItsG5FrameBuilder
+import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.intersection.IntersectionSnapshot
+import org.opentrafficmap.citstogo.mqtt.MqttSpool
+import org.opentrafficmap.citstogo.mqtt.mqttForwardingEnabled
+import org.opentrafficmap.citstogo.pcap.AndroidPcapDocuments
+import org.opentrafficmap.citstogo.pcap.AutoRecording
 import org.opentrafficmap.citstogo.protocol.CitsPacket
 import org.opentrafficmap.citstogo.protocol.CtgFrameEncoder
 import org.opentrafficmap.citstogo.protocol.CtgInboundFrame
 import org.opentrafficmap.citstogo.protocol.FirmwareStatistics
-import java.util.concurrent.atomic.AtomicBoolean
+import org.opentrafficmap.citstogo.service.AndroidCamLocation
+import org.opentrafficmap.citstogo.service.ForegroundResources
+import org.opentrafficmap.citstogo.transport.AndroidSessionTransports
+import org.opentrafficmap.citstogo.transport.ConnectionMode
+import org.opentrafficmap.citstogo.transport.TransportOpening
+import org.opentrafficmap.citstogo.transport.UsbEvent
+import org.opentrafficmap.citstogo.transport.UsbReceiverDevice
 
 internal class SessionEngine(
     private val handler: Handler,
@@ -950,6 +959,7 @@ internal class SessionEngine(
 
     private companion object {
         private const val STATIONS_PUBLISH_INTERVAL_MS = 1_000L
+        private const val INTERSECTION_MAX_AGE_MS = 30_000L
 
         private const val AUTO_UNPLUG_STOP_MS = 10_000L
         private const val MAINTENANCE_INTERVAL_MS = 2_000L

@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import org.opentrafficmap.citstogo.bridge.PcapReader
+import org.opentrafficmap.citstogo.pcap.PcapReader
 import org.opentrafficmap.citstogo.cam.CamDecoder
 import org.opentrafficmap.citstogo.cam.WiresharkCam
 import org.opentrafficmap.citstogo.denm.DenmDecoder

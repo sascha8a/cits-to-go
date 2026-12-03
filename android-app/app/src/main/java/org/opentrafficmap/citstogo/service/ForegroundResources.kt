@@ -1,4 +1,4 @@
-package org.opentrafficmap.citstogo.engine
+package org.opentrafficmap.citstogo.service
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -13,14 +13,15 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.PowerManager
 import org.opentrafficmap.citstogo.MainActivity
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService
-import org.opentrafficmap.citstogo.bridge.CitsBridgeService.Companion.ACTION_STOP
+import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_STOP
 import org.opentrafficmap.citstogo.data.BrokerPhase
 import org.opentrafficmap.citstogo.data.RecordingState
 import org.opentrafficmap.citstogo.data.SourceState
 import org.opentrafficmap.citstogo.util.brokerLabel
 import org.opentrafficmap.citstogo.util.recordingLabel
 import org.opentrafficmap.citstogo.util.sourceLabel
+import org.opentrafficmap.citstogo.engine.ForegroundWork
+import org.opentrafficmap.citstogo.engine.HostPolicy
 
 /** Applies coordinator decisions using the platform service, notification manager and wake lock. */
 internal class ForegroundResources(private val host: Service) {

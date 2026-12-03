@@ -43,7 +43,7 @@ import org.opentrafficmap.citstogo.util.brokerLabel
 import org.opentrafficmap.citstogo.util.recordingLabel
 import org.opentrafficmap.citstogo.data.*
 import org.opentrafficmap.citstogo.srem.SremProfile
-import org.opentrafficmap.citstogo.bridge.ConnectionMode
+import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.ui.HomeUiState
 
 @Composable
