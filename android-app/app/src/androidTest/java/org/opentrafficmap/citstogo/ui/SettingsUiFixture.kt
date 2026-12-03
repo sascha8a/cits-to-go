@@ -1,6 +1,6 @@
 package org.opentrafficmap.citstogo.ui
 
-import org.opentrafficmap.citstogo.ThemeMode
+import org.opentrafficmap.citstogo.ui.theme.ThemeMode
 import org.opentrafficmap.citstogo.livemap.MapHistoryDays
 import org.opentrafficmap.citstogo.livemap.MapStationTimeout
 import org.opentrafficmap.citstogo.srem.SremProfile

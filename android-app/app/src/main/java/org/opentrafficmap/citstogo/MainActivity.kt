@@ -43,13 +43,14 @@ import org.opentrafficmap.citstogo.transport.ConnectionDiagnostics
 import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.ui.BluetoothAction
 import org.opentrafficmap.citstogo.ui.CitsRoute
-import org.opentrafficmap.citstogo.ui.EnrollmentViewModel
-import org.opentrafficmap.citstogo.ui.FirmwareViewModel
+import org.opentrafficmap.citstogo.ui.settings.EnrollmentViewModel
+import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
 import org.opentrafficmap.citstogo.ui.MainScreenPlatform
 import org.opentrafficmap.citstogo.ui.MainViewModel
 import org.opentrafficmap.citstogo.ui.UsbAction
 import org.opentrafficmap.citstogo.ui.UsbPermissionViewModel
 import org.opentrafficmap.citstogo.util.parcelableExtra
+import org.opentrafficmap.citstogo.ui.DevicePosition
 
 class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatform {
     private val app get() = application as CitsApplication

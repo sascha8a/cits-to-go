@@ -12,22 +12,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import org.opentrafficmap.citstogo.AboutPage
-import org.opentrafficmap.citstogo.AppPage
-import org.opentrafficmap.citstogo.CamBroadcastPage
-import org.opentrafficmap.citstogo.CitsApp
-import org.opentrafficmap.citstogo.CitsTheme
-import org.opentrafficmap.citstogo.DebugPage
-import org.opentrafficmap.citstogo.DiscoveredStationsPage
-import org.opentrafficmap.citstogo.FlashingPage
-import org.opentrafficmap.citstogo.HomePage
-import org.opentrafficmap.citstogo.IntersectionViewPage
-import org.opentrafficmap.citstogo.LogsPage
-import org.opentrafficmap.citstogo.MapPage
-import org.opentrafficmap.citstogo.SettingsPage
-import org.opentrafficmap.citstogo.TxApprovalPromptState
-import org.opentrafficmap.citstogo.resolveDarkTheme
+import org.opentrafficmap.citstogo.ui.about.AboutPage
+import org.opentrafficmap.citstogo.ui.cam.CamBroadcastPage
+import org.opentrafficmap.citstogo.ui.theme.CitsTheme
+import org.opentrafficmap.citstogo.ui.debug.DebugPage
+import org.opentrafficmap.citstogo.ui.stations.DiscoveredStationsPage
+import org.opentrafficmap.citstogo.ui.flashing.FlashingPage
+import org.opentrafficmap.citstogo.ui.home.HomePage
+import org.opentrafficmap.citstogo.ui.intersection.IntersectionViewPage
+import org.opentrafficmap.citstogo.ui.logs.LogsPage
+import org.opentrafficmap.citstogo.ui.map.MapPage
+import org.opentrafficmap.citstogo.ui.settings.SettingsPage
+import org.opentrafficmap.citstogo.ui.theme.resolveDarkTheme
 import org.opentrafficmap.citstogo.station.DiscoveredStation
+import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
+import org.opentrafficmap.citstogo.ui.settings.EnrollmentViewModel
 
 /** Actions that need an Activity, such as a system dialog or an Android sensor subscription. */
 interface MainScreenPlatform {

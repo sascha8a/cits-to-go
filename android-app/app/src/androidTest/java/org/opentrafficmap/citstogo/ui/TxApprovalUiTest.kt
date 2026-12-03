@@ -21,9 +21,8 @@ import androidx.compose.ui.test.swipe
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import org.opentrafficmap.citstogo.SettingsPage
-import org.opentrafficmap.citstogo.TxApprovalPromptState
-import org.opentrafficmap.citstogo.TxApprovalScreen
+import org.opentrafficmap.citstogo.ui.settings.SettingsPage
+import org.opentrafficmap.citstogo.ui.settings.EnrollmentState
 
 /** Covers the reworked TX unlock flow: confirmation-gated slider and the settings TX card. */
 class TxApprovalUiTest {

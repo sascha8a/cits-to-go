@@ -17,9 +17,7 @@ import androidx.compose.ui.test.swipe
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import org.opentrafficmap.citstogo.FirmwareFlashingPhase
-import org.opentrafficmap.citstogo.FirmwareFlashingState
-import org.opentrafficmap.citstogo.FlashingPage
+import org.opentrafficmap.citstogo.ui.flashing.FlashingPage
 
 /** Covers the auto-stop flow: the running-receiver hint and the un-gated flash slider. */
 class FlashingPageUiTest {

@@ -3,7 +3,7 @@ package org.opentrafficmap.citstogo.flashing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.opentrafficmap.citstogo.ActivityLevel
+import org.opentrafficmap.citstogo.ui.ActivityLevel
 
 class FirmwareFlashLogTest {
     @Test

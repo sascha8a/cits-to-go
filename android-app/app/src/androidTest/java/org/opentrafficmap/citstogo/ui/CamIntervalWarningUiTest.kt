@@ -12,8 +12,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.Rule
 import org.junit.Test
-import org.opentrafficmap.citstogo.CAM_INTERVAL_STRESS_WARNING_TAG
-import org.opentrafficmap.citstogo.CamBroadcastPage
+import org.opentrafficmap.citstogo.ui.cam.CAM_INTERVAL_STRESS_WARNING_TAG
+import org.opentrafficmap.citstogo.ui.cam.CamBroadcastPage
 import org.opentrafficmap.citstogo.srem.SremProfile
 
 /**

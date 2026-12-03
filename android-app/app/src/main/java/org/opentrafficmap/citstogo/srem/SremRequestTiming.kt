@@ -1,6 +1,6 @@
 package org.opentrafficmap.citstogo.srem
 
-import org.opentrafficmap.citstogo.DevicePosition
+import org.opentrafficmap.citstogo.ui.DevicePosition
 import org.opentrafficmap.citstogo.intersection.MapIntersection
 import org.opentrafficmap.citstogo.intersection.distanceToPolyline
 import org.opentrafficmap.citstogo.intersection.Float2

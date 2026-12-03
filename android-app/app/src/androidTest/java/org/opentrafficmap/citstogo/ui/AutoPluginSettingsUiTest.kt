@@ -14,7 +14,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.Rule
 import org.junit.Test
-import org.opentrafficmap.citstogo.SettingsPage
+import org.opentrafficmap.citstogo.ui.settings.EnrollmentState
+import org.opentrafficmap.citstogo.ui.settings.SettingsPage
 
 /**
  * Covers the **Receiver on plug-in** card: recording waits for the connection, and it waits for the

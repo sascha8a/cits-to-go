@@ -31,7 +31,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
-import org.opentrafficmap.citstogo.IntersectionRenderer
+import org.opentrafficmap.citstogo.ui.intersection.IntersectionRenderer
 import org.opentrafficmap.citstogo.intersection.IntersectionKey
 import org.opentrafficmap.citstogo.intersection.MapIntersection
 import org.opentrafficmap.citstogo.srem.SremProfile
@@ -39,6 +39,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.opentrafficmap.citstogo.ui.components.DragConfirmDirection
+import org.opentrafficmap.citstogo.ui.components.DragConfirmSlider
 
 /** Exercise real Material drawer arbitration, not just isolated slider value changes. */
 class DrawerGestureTest {

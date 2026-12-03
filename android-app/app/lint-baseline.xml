@@ -19,7 +19,7 @@
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/org/opentrafficmap/citstogo/MainActivity.kt"
-            line="493"
+            line="494"
             column="13"/>
     </issue>
 
@@ -426,7 +426,7 @@
         errorLine2="                ~~~~~~~~">
         <location
             file="src/androidTest/java/org/opentrafficmap/citstogo/ui/AutoPluginSettingsUiTest.kt"
-            line="70"
+            line="71"
             column="17"/>
     </issue>
 
@@ -443,24 +443,24 @@
 
     <issue
         id="ComposableNaming"
-        message="Composable functions with a return type should start with a lowercase letter"
-        errorLine1="private fun StationFilterChipBorder(selected: Boolean): BorderStroke = FilterChipDefaults.filterChipBorder("
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/org/opentrafficmap/citstogo/DiscoveredStationsPage.kt"
-            line="662"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="ComposableNaming"
         message="Composable functions that return Unit should start with an uppercase letter"
         errorLine1="    private fun slider(enabled: Boolean, direction: DragConfirmDirection = DragConfirmDirection.LeftToRight) {"
         errorLine2="                ~~~~~~">
         <location
             file="src/androidTest/java/org/opentrafficmap/citstogo/ui/DrawerGestureTest.kt"
-            line="68"
+            line="70"
             column="17"/>
+    </issue>
+
+    <issue
+        id="ComposableNaming"
+        message="Composable functions with a return type should start with a lowercase letter"
+        errorLine1="private fun StationFilterChipBorder(selected: Boolean): BorderStroke = FilterChipDefaults.filterChipBorder("
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/org/opentrafficmap/citstogo/ui/stations/StationFilterDialogs.kt"
+            line="123"
+            column="13"/>
     </issue>
 
     <issue
@@ -470,7 +470,7 @@
         errorLine2="                ~~~~~~~~~~~~">
         <location
             file="src/androidTest/java/org/opentrafficmap/citstogo/ui/TxApprovalUiTest.kt"
-            line="87"
+            line="86"
             column="17"/>
     </issue>
 
@@ -480,8 +480,8 @@
         errorLine1="            context.resources.openRawResource(rawResId).bufferedReader().use { it.readText() }"
         errorLine2="            ~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/org/opentrafficmap/citstogo/AboutPage.kt"
-            line="615"
+            file="src/main/java/org/opentrafficmap/citstogo/ui/about/AboutPage.kt"
+            line="609"
             column="13"/>
     </issue>
 
@@ -491,8 +491,8 @@
         errorLine1="fun AppHeader(title: String, onOpenMenu: () -> Unit, subtitle: String? = null, modifier: Modifier = Modifier) {"
         errorLine2="                                                                               ~~~~~~~~">
         <location
-            file="src/main/java/org/opentrafficmap/citstogo/Components.kt"
-            line="119"
+            file="src/main/java/org/opentrafficmap/citstogo/ui/components/Components.kt"
+            line="70"
             column="80"/>
     </issue>
 
@@ -502,7 +502,7 @@
         errorLine1="    modifier: Modifier = Modifier,"
         errorLine2="    ~~~~~~~~">
         <location
-            file="src/main/java/org/opentrafficmap/citstogo/ui/DragConfirmSlider.kt"
+            file="src/main/java/org/opentrafficmap/citstogo/ui/components/DragConfirmSlider.kt"
             line="35"
             column="5"/>
     </issue>
@@ -525,7 +525,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/org/opentrafficmap/citstogo/cam/CamUperEncoder.kt"
-            line="77"
+            line="79"
             column="17"/>
     </issue>
 
@@ -536,7 +536,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/org/opentrafficmap/citstogo/cam/CamUperEncoder.kt"
-            line="90"
+            line="92"
             column="17"/>
     </issue>
 
@@ -547,7 +547,7 @@
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/org/opentrafficmap/citstogo/cam/CamUperEncoder.kt"
-            line="103"
+            line="105"
             column="17"/>
     </issue>
 
@@ -564,31 +564,9 @@
         errorLine1="    var rate by remember { mutableStateOf(0.0) }"
         errorLine2="                           ~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/org/opentrafficmap/citstogo/Components.kt"
-            line="222"
+            file="src/main/java/org/opentrafficmap/citstogo/ui/components/Components.kt"
+            line="153"
             column="28"/>
-    </issue>
-
-    <issue
-        id="AutoboxingStateCreation"
-        message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`"
-        errorLine1="    var progress by remember(run) { mutableStateOf(0f) }"
-        errorLine2="                                    ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/org/opentrafficmap/citstogo/Components.kt"
-            line="277"
-            column="37"/>
-    </issue>
-
-    <issue
-        id="AutoboxingStateCreation"
-        message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`"
-        errorLine1="        mutableStateOf(if (state == TxApprovalPromptState.Granting) 1f else 0f)"
-        errorLine2="        ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/org/opentrafficmap/citstogo/Components.kt"
-            line="338"
-            column="9"/>
     </issue>
 
     <issue
@@ -597,8 +575,8 @@
         errorLine1="        var position by rememberSaveable(state.deviceName, state.message) { mutableStateOf(0f) }"
         errorLine2="                                                                            ~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/org/opentrafficmap/citstogo/FlashingPage.kt"
-            line="149"
+            file="src/main/java/org/opentrafficmap/citstogo/ui/flashing/FlashingPage.kt"
+            line="150"
             column="77"/>
     </issue>
 
@@ -608,8 +586,8 @@
         errorLine1="    var zoomScale by rememberSaveable(map.key.toString(), map.revision) { mutableStateOf(1f) }"
         errorLine2="                                                                          ~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/org/opentrafficmap/citstogo/IntersectionRenderer.kt"
-            line="64"
+            file="src/main/java/org/opentrafficmap/citstogo/ui/intersection/IntersectionRenderer.kt"
+            line="66"
             column="75"/>
     </issue>
 
@@ -619,8 +597,8 @@
         errorLine1="    var panX by rememberSaveable(map.key.toString(), map.revision) { mutableStateOf(0f) }"
         errorLine2="                                                                     ~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/org/opentrafficmap/citstogo/IntersectionRenderer.kt"
-            line="65"
+            file="src/main/java/org/opentrafficmap/citstogo/ui/intersection/IntersectionRenderer.kt"
+            line="67"
             column="70"/>
     </issue>
 
@@ -630,8 +608,8 @@
         errorLine1="    var panY by rememberSaveable(map.key.toString(), map.revision) { mutableStateOf(0f) }"
         errorLine2="                                                                     ~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/org/opentrafficmap/citstogo/IntersectionRenderer.kt"
-            line="66"
+            file="src/main/java/org/opentrafficmap/citstogo/ui/intersection/IntersectionRenderer.kt"
+            line="68"
             column="70"/>
     </issue>
 
@@ -641,8 +619,30 @@
         errorLine1="        mutableStateOf("
         errorLine2="        ~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/org/opentrafficmap/citstogo/IntersectionRequestPanel.kt"
-            line="111"
+            file="src/main/java/org/opentrafficmap/citstogo/ui/intersection/IntersectionRequestPanel.kt"
+            line="114"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`"
+        errorLine1="    var progress by remember(run) { mutableStateOf(0f) }"
+        errorLine2="                                    ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/org/opentrafficmap/citstogo/ui/TxApprovalScreen.kt"
+            line="93"
+            column="37"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`"
+        errorLine1="        mutableStateOf(if (state == TxApprovalPromptState.Granting) 1f else 0f)"
+        errorLine2="        ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/org/opentrafficmap/citstogo/ui/TxApprovalScreen.kt"
+            line="153"
             column="9"/>
     </issue>
 

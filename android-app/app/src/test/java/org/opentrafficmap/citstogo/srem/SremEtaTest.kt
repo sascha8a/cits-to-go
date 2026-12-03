@@ -2,7 +2,7 @@ package org.opentrafficmap.citstogo.srem
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.opentrafficmap.citstogo.DevicePosition
+import org.opentrafficmap.citstogo.ui.DevicePosition
 import org.opentrafficmap.citstogo.intersection.IntersectionKey
 import org.opentrafficmap.citstogo.intersection.LaneNode
 import org.opentrafficmap.citstogo.intersection.LaneType

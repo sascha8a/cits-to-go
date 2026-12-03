@@ -5,15 +5,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.opentrafficmap.citstogo.DevicePosition
-import org.opentrafficmap.citstogo.IntersectionGeometry
-import org.opentrafficmap.citstogo.SremRequestUiState
+import org.opentrafficmap.citstogo.ui.DevicePosition
+import org.opentrafficmap.citstogo.ui.intersection.IntersectionGeometry
+import org.opentrafficmap.citstogo.ui.SremRequestUiState
 import org.opentrafficmap.citstogo.data.SremPhase
 import org.opentrafficmap.citstogo.data.SremState
-import org.opentrafficmap.citstogo.intersectionRequestPresentation
+import org.opentrafficmap.citstogo.ui.intersection.intersectionRequestPresentation
 import org.opentrafficmap.citstogo.srem.SremProfile
 import org.opentrafficmap.citstogo.ui.IntersectionScreenStatus
-import org.opentrafficmap.citstogo.validIntersectionSelection
+import org.opentrafficmap.citstogo.ui.intersection.validIntersectionSelection
 
 class IntersectionPresentationTest {
     private val map = MapIntersection(

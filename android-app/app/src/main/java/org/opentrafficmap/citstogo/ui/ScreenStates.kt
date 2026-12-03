@@ -1,10 +1,7 @@
 package org.opentrafficmap.citstogo.ui
 
 import android.hardware.usb.UsbDevice
-import org.opentrafficmap.citstogo.DevicePosition
-import org.opentrafficmap.citstogo.IntersectionSortMode
-import org.opentrafficmap.citstogo.ThemeMode
-import org.opentrafficmap.citstogo.TxApprovalPromptState
+import org.opentrafficmap.citstogo.ui.theme.ThemeMode
 import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
 import org.opentrafficmap.citstogo.data.SessionRuntime

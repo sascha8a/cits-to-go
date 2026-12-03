@@ -1,0 +1,138 @@
+package org.opentrafficmap.citstogo.ui
+
+import android.location.Location
+import androidx.compose.ui.graphics.Color
+import androidx.core.content.ContextCompat
+import kotlin.math.roundToLong
+import org.opentrafficmap.citstogo.R
+import org.opentrafficmap.citstogo.flashing.FirmwareRelease
+
+enum class FirmwareFlashingPhase {
+    LoadingRelease,
+    WaitingForDevice,
+    Ready,
+    Downloading,
+    Flashing,
+    Complete,
+    Error,
+}
+
+data class FirmwareFlashingState(
+    val appVersion: String,
+    val releaseTag: String? = null,
+    val firmwareName: String? = null,
+    val customFirmware: Boolean = false,
+    val deviceName: String? = null,
+    val availableReleases: List<FirmwareRelease> = emptyList(),
+    val phase: FirmwareFlashingPhase = FirmwareFlashingPhase.LoadingRelease,
+    val message: String = "Loading the list of firmware releases…",
+    val progress: Float = 0f,
+) {
+    val busy: Boolean get() = phase == FirmwareFlashingPhase.Downloading || phase == FirmwareFlashingPhase.Flashing
+
+    companion object {
+        fun initial(appVersion: String) = FirmwareFlashingState(appVersion = appVersion)
+    }
+}
+
+data class DevicePosition(
+    val latitudeE7: Int,
+    val longitudeE7: Int,
+    val accuracyM: Float?,
+    val speedMetersPerSecond: Float?,
+    /** 0.1 degree, 0 without a bearing. */
+    val heading: Int,
+    val hasHeading: Boolean,
+    val timeMs: Long,
+) {
+    /** The heading in degrees while moving; the bearing of a standing phone is noise. */
+    val movingHeadingDeg: Float?
+        get() = if (hasHeading && speedMetersPerSecond != null) heading / 10f else null
+
+    companion object {
+        fun from(location: Location): DevicePosition = DevicePosition(
+            latitudeE7 = (location.latitude * 10_000_000.0).toInt(),
+            longitudeE7 = (location.longitude * 10_000_000.0).toInt(),
+            accuracyM = location.takeIf { it.hasAccuracy() }?.accuracy,
+            speedMetersPerSecond = location.takeIf { it.hasSpeed() && it.speed >= 0.5f }?.speed,
+            heading = location.takeIf { it.hasBearing() }
+                ?.let { (it.bearing.mod(360f) * 10f).roundToLong().toInt().coerceIn(0, 3_600) }
+                ?: 0,
+            hasHeading = location.hasBearing(),
+            timeMs = location.time,
+        )
+    }
+}
+
+enum class TxApprovalPromptState {
+    Hidden,
+    Ready,
+    Granting,
+}
+
+enum class AppPage(val title: String) {
+    Home("Home"),
+    DiscoveredStations("Discovered Stations"),
+    CamBroadcast("CAM Broadcast"),
+    IntersectionView("Intersection View"),
+    Map("Map"),
+    Flashing("Flashing"),
+    Settings("Settings"),
+    Debug("Debug"),
+    Logs("Logs"),
+    About("About"),
+    ;
+
+    fun visible(txApproved: Boolean, debugMenuEnabled: Boolean): Boolean = when (this) {
+        AppPage.CamBroadcast -> txApproved
+        AppPage.Debug -> debugMenuEnabled
+        else -> true
+    }
+}
+
+enum class IntersectionSortMode(val label: String) {
+    FirstReceived("first received"),
+    Distance("distance"),
+    ;
+
+    companion object {
+        fun fromPreference(value: String?): IntersectionSortMode =
+            entries.firstOrNull { it.name == value } ?: FirstReceived
+    }
+}
+
+enum class SremRequestUiState(
+    val label: String,
+    val detail: String,
+    val colorResId: Int,
+    val onColorResId: Int,
+) {
+    SelectFirst("Select inbound lane", "Tap any MAPEM lane in the intersection view.", R.color.secondary, R.color.on_secondary),
+    SelectSecond("Select connected outbound lane", "Lanes without a declared local connection are dimmed.", R.color.primary, R.color.on_primary),
+    NotReady("Cannot request yet", "Start capture, approve TX, and wait for a fresh location.", R.color.warning, R.color.on_warning),
+    Ready("Slide left to request green", "The request will be sent as an SREM.", R.color.primary, R.color.on_primary),
+    Queued("Request queued", "Waiting for firmware transmit acknowledgement.", R.color.info, R.color.on_info),
+    Transmitted("SREM transmitted", "Waiting for response or signal change.", R.color.info, R.color.on_info),
+    Acknowledged("Request acknowledged", "The controller reported that it received the request.", R.color.info, R.color.on_info),
+    Processing("Controller processing", "The controller is processing the request.", R.color.info, R.color.on_info),
+    WatchOtherTraffic("Watch other traffic", "The controller granted limited priority with caution.", R.color.warning, R.color.on_warning),
+    Granted("Request granted", "Waiting for the requested movement to become active.", R.color.success, R.color.on_success),
+    WalkActive("Requested movement active", "SPATEM reports a permitted movement phase.", R.color.success, R.color.on_success),
+    Rejected("Request rejected", "The controller rejected this request.", R.color.error, R.color.on_error),
+    UnknownResponse("Response unclear", "The controller response could not be classified.", R.color.warning, R.color.on_warning),
+    Failed("Request failed", "The SREM could not be transmitted.", R.color.error, R.color.on_error),
+    TimedOut("No response observed", "No matching signal change was seen in time.", R.color.warning, R.color.on_warning),
+}
+
+fun SremRequestUiState.color(context: android.content.Context): Color = Color(ContextCompat.getColor(context, colorResId))
+
+/** Ink colour for content drawn on top of [color]. */
+fun SremRequestUiState.onColor(context: android.content.Context): Color = Color(ContextCompat.getColor(context, onColorResId))
+
+enum class ActivityLevel { INFO, WARN, ERROR }
+
+data class ActivityLogEntry(
+    val timestamp: String,
+    val level: ActivityLevel,
+    val message: String,
+)

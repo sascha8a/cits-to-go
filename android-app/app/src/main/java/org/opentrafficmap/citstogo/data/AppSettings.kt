@@ -5,8 +5,8 @@ import android.content.SharedPreferences
 import java.security.SecureRandom
 import java.util.Locale
 import kotlin.math.roundToLong
-import org.opentrafficmap.citstogo.IntersectionSortMode
-import org.opentrafficmap.citstogo.ThemeMode
+import org.opentrafficmap.citstogo.ui.IntersectionSortMode
+import org.opentrafficmap.citstogo.ui.theme.ThemeMode
 import org.opentrafficmap.citstogo.pcap.AutoRecording
 import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.cam.CamInterval

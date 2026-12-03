@@ -1,7 +1,7 @@
 package org.opentrafficmap.citstogo.flashing
 
-import org.opentrafficmap.citstogo.ActivityLevel
-import org.opentrafficmap.citstogo.ActivityLogEntry
+import org.opentrafficmap.citstogo.ui.ActivityLevel
+import org.opentrafficmap.citstogo.ui.ActivityLogEntry
 
 data class FirmwareFlashLogEntry(
     val timestamp: String,

@@ -48,9 +48,9 @@ flowchart TD
 | `data/SessionRepository` | Application-owned read-only session StateFlow, feature-specific flows and command API; rejects updates from a replaced service owner. |
 | `data/SessionIntentCodec` | Android Intent adapter for service launch; no Intent or broadcast-based feature state in the ViewModel. |
 | `ui/MainViewModel` | Retains presentation state and turns named screen actions into typed session commands. Each route observes its own state projection; the navigation shell observes theme, page visibility, and approval state. |
-| `IntersectionViewPage`, `IntersectionRequestPresentation`, `IntersectionViewport` | The page owns selection; request readiness is derived from the current fix, clock and selected movement. Canvas drawing and tap resolution share projected MAPEM connectors. |
-| `livemap/MapPresentation`, `MapLibreSurface` | The map derives marker and detail state on a worker while the page is resumed. The surface owns MapLibre lifecycle, style listeners, cameras and source updates; feature collections are prepared off the UI thread. |
-| `ui/FirmwareViewModel`, `EnrollmentViewModel` | Own device maintenance workflows and I/O across Activity recreation. The Activity launches Android grants and returns the results; USB grants are matched to a pending device and request. |
+| `ui/intersection/IntersectionViewPage`, `IntersectionRequestPresentation`, `IntersectionViewport` | The page owns selection; request readiness is derived from the current fix, clock and selected movement. Canvas drawing and tap resolution share projected MAPEM connectors. |
+| `livemap/MapPresentation`, `ui/map/MapLibreSurface` | The map derives marker and detail state on a worker while the page is resumed. The surface owns MapLibre lifecycle, style listeners, cameras and source updates; feature collections are prepared off the UI thread. |
+| `ui/flashing/FirmwareViewModel`, `ui/settings/EnrollmentViewModel` | Own device maintenance workflows and I/O across Activity recreation. The Activity launches Android grants and returns the results; USB grants are matched to a pending device and request. |
 | `MainActivity` | Hosts Compose and adapts Android permission prompts, document pickers, USB inventory, sensors, and window flags. `UsbPermissionViewModel` buffers system USB results until a resumed Activity can handle them. |
 
 ## Data and queue contracts
