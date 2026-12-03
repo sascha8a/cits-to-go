@@ -7,6 +7,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.material3.SnackbarHostState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -89,8 +95,20 @@ internal fun CitsRoute(
     }
     BackHandler(enabled = chrome.approvalPrompt == TxApprovalPromptState.Ready, onBack = model::dismissTxApproval)
 
+    val snackbar = remember { SnackbarHostState() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(model, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            model.messages.collect { message ->
+                // The newest message replaces the one on screen instead of queueing behind it.
+                snackbar.currentSnackbarData?.dismiss()
+                launch { snackbar.showSnackbar(message) }
+            }
+        }
+    }
+
     CitsTheme(themeMode = chrome.themeMode) {
-        CitsApp(chrome, page, ::navigate, model::grantTxApproval, model::dismissTxApproval, confettiRun) { modifier ->
+        CitsApp(chrome, page, ::navigate, model::grantTxApproval, model::dismissTxApproval, confettiRun, snackbar) { modifier ->
             when (page) {
                 AppPage.Home -> HomeRoute(model, platform, ::navigate)
                 AppPage.DiscoveredStations -> StationsRoute(model, modifier) { station ->

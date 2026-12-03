@@ -18,7 +18,10 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -42,6 +45,7 @@ internal fun CitsApp(
     onGrantApproval: () -> Unit,
     onDismissApproval: () -> Unit,
     confettiRun: Int,
+    snackbar: SnackbarHostState,
     content: @Composable (Modifier) -> Unit,
 ) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -133,6 +137,10 @@ internal fun CitsApp(
                     }
                 }
             }
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing),
+            )
             ConfettiOverlay(run = confettiRun)
         }
     }

@@ -4,7 +4,10 @@ import android.hardware.usb.UsbDevice
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -79,6 +82,11 @@ internal class MainViewModel(
     private val settings: AppSettings,
 ) : ViewModel() {
     private val mutablePresentation = MutableStateFlow(initialPresentation())
+    // Buffered so a message raised while the Activity is paused (e.g. under a permission dialog) still shows once.
+    private val pendingMessages = Channel<String>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** One-shot status messages for the snackbar; collect from a single place. */
+    val messages: Flow<String> = pendingMessages.receiveAsFlow()
     private val presentation = mutablePresentation
     private val session = repository.state
     private val initial = presentation.value
@@ -168,7 +176,7 @@ internal class MainViewModel(
     init {
         viewModelScope.launch {
             session.map { it.logLine }.distinctUntilChanged().collect { line ->
-                if (line.isNotBlank()) update { it.copy(logLine = line) }
+                if (line.isNotBlank()) showMessage(line)
             }
         }
     }
@@ -199,7 +207,11 @@ internal class MainViewModel(
     fun setCamRandomization(enabled: Boolean) = update { it.copy(camRandomizationEnabled = enabled) }
     fun setCamRandomizationInterval(interval: String) = update { it.copy(camRandomizationIntervalSeconds = interval) }
 
-    fun showMessage(message: String) = update { it.copy(logLine = message) }
+    /** Keeps [message] as the CAM page's last event and queues it once for the app-wide snackbar. */
+    fun showMessage(message: String) {
+        update { it.copy(logLine = message) }
+        pendingMessages.trySend(message)
+    }
 
     val selectedDevice: UsbDevice?
         get() = presentation.value.let { state -> state.devices.firstOrNull { it.deviceName == state.selectedDeviceName } }
@@ -333,7 +345,8 @@ internal class MainViewModel(
 
     fun setAutoRecordFolder(uri: String) {
         settings.autoRecordFolder = uri
-        update { it.copy(autoRecordFolderUri = uri, logLine = "Auto PCAP folder set to ${AutoRecording.folderLabel(uri)}") }
+        update { it.copy(autoRecordFolderUri = uri) }
+        showMessage("Auto PCAP folder set to ${AutoRecording.folderLabel(uri)}")
     }
 
     fun setIntersectionSort(mode: IntersectionSortMode) {
@@ -363,13 +376,15 @@ internal class MainViewModel(
             !gForce.isFinite() || gForce < 2.7f || (previous != null && elapsedMs - previous < 1_200L)
         ) return
         lastShakeElapsedMs = elapsedMs
-        update { it.copy(txApprovalPromptState = TxApprovalPromptState.Ready, logLine = "Shake detected; TX approval slider unlocked") }
+        update { it.copy(txApprovalPromptState = TxApprovalPromptState.Ready) }
+        showMessage("Shake detected; TX approval slider unlocked")
     }
 
     fun grantTxApproval() {
         if (presentation.value.txApprovalPromptState != TxApprovalPromptState.Ready) return
         settings.txApproved = true
-        update { it.copy(txApproved = true, txApprovalPromptState = TxApprovalPromptState.Granting, logLine = "TX approval granted") }
+        update { it.copy(txApproved = true, txApprovalPromptState = TxApprovalPromptState.Granting) }
+        showMessage("TX approval granted")
     }
 
     fun dismissTxApproval() = update { it.copy(txApprovalPromptState = TxApprovalPromptState.Hidden) }
@@ -377,7 +392,8 @@ internal class MainViewModel(
     fun revokeTxApproval() {
         settings.txApproved = false
         permissions.cancelPendingCam()
-        update { it.copy(txApproved = false, txApprovalPromptState = TxApprovalPromptState.Hidden, logLine = "TX approval revoked") }
+        update { it.copy(txApproved = false, txApprovalPromptState = TxApprovalPromptState.Hidden) }
+        showMessage("TX approval revoked")
         val runtime = session.value.runtime
         if (runtime.source.active || runtime.tx.camEnabled) dispatch(SessionCommand.RevokeTxApproval)
     }
