@@ -66,6 +66,27 @@ writes the stored sessions and the currently attached USB devices into one text
 file; **Clear** deletes them. Lines of one connection attempt share the
 `attempt-N` tag.
 
+### Connecting and retrying
+
+The home page shows the state of the receiver link. An opened port counts as
+**checking receiver** until a valid CITS-to-go frame arrives, and as
+**receiving** after that. A port without such a frame for 5 seconds, or a
+receiver that falls silent for 5 seconds, is closed and opened again; this needs
+firmware that sends its statistics frame every second.
+
+While no receiver is connected the app tries every second for 30 seconds. Then
+it stops, shows **Connection failed** with the reason and posts a notification.
+A refused USB permission or another vendor's device whose serial interface is
+unavailable fails immediately. Plugging a receiver in, returning to the app or
+tapping **Retry now** starts a new 30 seconds; after a refused permission only
+a plug-in or **Retry now** asks again. A capture started by plugging in still
+ends 10 seconds after the receiver is unplugged.
+
+A newly plugged receiver gets one second to boot before it is opened. If it still
+drops off the bus right after being opened three times in a row, the app stops and
+reports that the device keeps restarting; unplug it, wait ten seconds and plug it
+in again, or tap **Retry now**.
+
 ### Capture
 
 1. Flash the CITS-to-go firmware to the XIAO ESP32-C5.

@@ -3,15 +3,25 @@ package org.opentrafficmap.citstogo.data
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.opentrafficmap.citstogo.transport.ConnectionMode
+import org.opentrafficmap.citstogo.transport.LinkFailure
 
 data class CaptureIntent(val mode: ConnectionMode, val automatic: Boolean)
 
 sealed interface LinkState : NodePhase {
     data object WaitingForDevice : LinkState { override val status get() = NodeStatus.Starting }
-    data object WaitingForPermission : LinkState { override val status get() = NodeStatus.Starting }
+    /** [device] is the USB device awaiting permission; null for Bluetooth. */
+    data class WaitingForPermission(val device: String? = null) : LinkState { override val status get() = NodeStatus.Starting }
     data class Opening(val attempt: Long) : LinkState { override val status get() = NodeStatus.Starting }
-    data class Connected(val attempt: Long, val description: String) : LinkState { override val status get() = NodeStatus.Running }
-    data class Retry(val reason: String) : LinkState { override val status get() = NodeStatus.Degraded }
+    /** The port is open. [verified] once a valid CTG frame proved there is a receiver behind it. */
+    data class Connected(val attempt: Long, val description: String, val verified: Boolean = false) : LinkState {
+        override val status get() = NodeStatus.Running
+    }
+    /** An attempt failed and the link is polled again until [giveUpAtElapsedMs]. */
+    data class Retry(val cause: LinkFailure, val detail: String, val giveUpAtElapsedMs: Long) : LinkState {
+        override val status get() = NodeStatus.Degraded
+    }
+    /** Gave up. The capture stays requested, so a plug-in or "Retry now" can resume it. */
+    data class Failed(val cause: LinkFailure, val detail: String) : LinkState { override val status get() = NodeStatus.Failed }
 }
 
 enum class ReplayPhase(override val status: NodeStatus) : NodePhase {
@@ -28,7 +38,7 @@ sealed interface SourceState {
     val connected: Boolean get() = this is Live && link is LinkState.Connected
     val shouldStopAfterUnplug: Boolean
         get() = this is Live && intent.mode == ConnectionMode.USB && intent.automatic &&
-            (link is LinkState.WaitingForDevice || link is LinkState.Retry)
+            (link is LinkState.WaitingForDevice || link is LinkState.Retry || link is LinkState.Failed)
 }
 
 /** All transitions are invoked by the session coordinator. Closing an attempt invalidates its events. */
@@ -40,7 +50,7 @@ internal class SourceLifecycle {
 
     fun start(intent: CaptureIntent) { move(SourceState.Live(intent, LinkState.WaitingForDevice)) }
     fun waiting(link: LinkState) {
-        require(link is LinkState.WaitingForDevice || link is LinkState.WaitingForPermission || link is LinkState.Retry)
+        require(link !is LinkState.Opening && link !is LinkState.Connected)
         live?.let { move(it.copy(link = link)) }
     }
     fun opening(attempt: Long) {
@@ -51,6 +61,13 @@ internal class SourceLifecycle {
         val source = live ?: return false
         if (source.link != LinkState.Opening(attempt)) return false
         move(source.copy(link = LinkState.Connected(attempt, description)))
+        return true
+    }
+    fun verified(attempt: Long): Boolean {
+        val source = live ?: return false
+        val link = source.link as? LinkState.Connected ?: return false
+        if (link.attempt != attempt || link.verified) return false
+        move(source.copy(link = link.copy(verified = true)))
         return true
     }
     fun replay(generation: Long) { move(SourceState.Replay(generation, ReplayPhase.Opening)) }

@@ -38,7 +38,7 @@ class CitsBridgeService : Service() {
             if (stopping) return@launch
             val engine = SessionEngine(
                 handler, app.sessions, app.settings, app.stationHistory, ForegroundResources(this),
-                AndroidSessionTransports(app), AndroidPcapDocuments(app.contentResolver), AndroidCamLocation(app),
+                AndroidSessionTransports(app, app.usbPermissions), AndroidPcapDocuments(app.contentResolver), AndroidCamLocation(app),
             )
             try {
                 val history = withContext(Dispatchers.IO) {
@@ -98,6 +98,7 @@ class CitsBridgeService : Service() {
         const val ACTION_STOP_REPLAY = "org.opentrafficmap.citstogo.action.STOP_REPLAY"
         const val ACTION_REQUEST_STATUS = "org.opentrafficmap.citstogo.action.REQUEST_STATUS"
         const val ACTION_RECONNECT = "org.opentrafficmap.citstogo.action.RECONNECT"
+        const val ACTION_RETRY_CONNECTION = "org.opentrafficmap.citstogo.action.RETRY_CONNECTION"
         const val ACTION_CONFIGURE_CAM = "org.opentrafficmap.citstogo.action.CONFIGURE_CAM"
         const val ACTION_SEND_SREM = "org.opentrafficmap.citstogo.action.SEND_SREM"
         const val ACTION_REVOKE_TX_APPROVAL = "org.opentrafficmap.citstogo.action.REVOKE_TX_APPROVAL"

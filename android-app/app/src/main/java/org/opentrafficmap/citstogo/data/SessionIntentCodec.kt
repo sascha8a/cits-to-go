@@ -8,6 +8,7 @@ import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_CL
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_CONFIGURE_CAM
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_RECONNECT
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_REQUEST_STATUS
+import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_RETRY_CONNECTION
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_REVOKE_TX_APPROVAL
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_SEND_SREM
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_START
@@ -57,6 +58,7 @@ internal object SessionIntentCodec {
             }
             SessionCommand.Stop -> action = ACTION_STOP
             SessionCommand.Reconnect -> action = ACTION_RECONNECT
+            SessionCommand.RetryConnection -> action = ACTION_RETRY_CONNECTION
             SessionCommand.Refresh -> action = ACTION_REQUEST_STATUS
             is SessionCommand.Record -> { action = ACTION_START_PCAP; putExtra(EXTRA_PCAP_URI, command.uri) }
             SessionCommand.StopRecording -> action = ACTION_STOP_PCAP
@@ -96,6 +98,7 @@ internal object SessionIntentCodec {
             )
             ACTION_STOP -> SessionCommand.Stop
             ACTION_RECONNECT -> SessionCommand.Reconnect
+            ACTION_RETRY_CONNECTION -> SessionCommand.RetryConnection
             ACTION_START_PCAP -> SessionCommand.Record(getStringExtra(EXTRA_PCAP_URI).orEmpty())
             ACTION_STOP_PCAP -> SessionCommand.StopRecording
             ACTION_START_REPLAY -> SessionCommand.Replay(getStringExtra(EXTRA_PCAP_URI).orEmpty(), getBooleanExtra("recordReplay", false), getBooleanExtra("publishReplay", false))

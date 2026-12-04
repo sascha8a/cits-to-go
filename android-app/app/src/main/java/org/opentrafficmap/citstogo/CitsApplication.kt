@@ -9,6 +9,7 @@ import org.opentrafficmap.citstogo.data.UiPreferencesStore
 import org.opentrafficmap.citstogo.ui.DevicePositionStore
 import org.opentrafficmap.citstogo.ui.StatusMessages
 import org.opentrafficmap.citstogo.logging.AppLogging
+import org.opentrafficmap.citstogo.transport.UsbPermissionBroker
 import org.opentrafficmap.citstogo.update.AppUpdateNotifier
 import java.io.File
 import java.time.Instant
@@ -22,6 +23,7 @@ class CitsApplication : Application() {
     internal val uiPreferences by lazy { UiPreferencesStore(settings) }
     internal val devicePosition by lazy { DevicePositionStore() }
     internal val statusMessages by lazy { StatusMessages() }
+    internal val usbPermissions by lazy { UsbPermissionBroker(this) }
     override fun onCreate() {
         super.onCreate()
         AppLogging.install()

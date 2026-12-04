@@ -13,6 +13,10 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.PowerManager
 import org.opentrafficmap.citstogo.MainActivity
+import org.opentrafficmap.citstogo.R
+import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_RETRY_CONNECTION
+import org.opentrafficmap.citstogo.transport.LinkFailure
+import org.opentrafficmap.citstogo.util.labelRes
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_STOP
 import org.opentrafficmap.citstogo.data.BrokerPhase
 import org.opentrafficmap.citstogo.data.RecordingState
@@ -63,6 +67,61 @@ internal class ForegroundResources(private val host: Service) {
         if (work == ForegroundWork.None) return
         val manager = host.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, buildNotification(summary()))
+    }
+
+    private var connectionFailedShown = false
+
+    fun deviceDetachedMessage(): String = host.getString(R.string.link_device_detached)
+
+    fun failureMessage(cause: LinkFailure): String =
+        host.getString(R.string.link_failed, host.getString(cause.labelRes()))
+
+    /** A link gave up: alert the user even if the app is in the background. */
+    fun connectionFailed(message: String) {
+        val manager = host.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        connectionFailedShown = true
+        manager.notify(CONNECTION_FAILED_NOTIFICATION_ID, buildConnectionFailedNotification(message))
+    }
+
+    fun clearConnectionFailed() {
+        if (!connectionFailedShown) return
+        connectionFailedShown = false
+        val manager = host.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        runCatching { manager.cancel(CONNECTION_FAILED_NOTIFICATION_ID) }
+    }
+
+    private fun buildConnectionFailedNotification(message: String): Notification {
+        val openPi = PendingIntent.getActivity(
+            host,
+            3,
+            Intent(host, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = Notification.Builder(host, CONNECTION_FAILED_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle(host.getString(R.string.link_failed_title))
+            .setContentText(message)
+            .setStyle(Notification.BigTextStyle().bigText(message))
+            .setCategory(Notification.CATEGORY_ERROR)
+            .setAutoCancel(true)
+            .setContentIntent(openPi)
+        // Only a foreground service is sure to still be there when the action is tapped.
+        if (work != ForegroundWork.None) {
+            val retryPi = PendingIntent.getService(
+                host,
+                4,
+                Intent(host, CitsBridgeService::class.java).setAction(ACTION_RETRY_CONNECTION),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(host, android.R.drawable.ic_popup_sync),
+                    host.getString(R.string.link_retry_now),
+                    retryPi,
+                ).build(),
+            )
+        }
+        return builder.build()
     }
 
     fun stationDiscovered(macAddress: String) {
@@ -140,6 +199,13 @@ internal class ForegroundResources(private val host: Service) {
         )
         stationDiscoveryChannel.description = "Alerts when a new C-ITS station is discovered."
         manager.createNotificationChannel(stationDiscoveryChannel)
+        val failedChannel = NotificationChannel(
+            CONNECTION_FAILED_CHANNEL_ID,
+            host.getString(R.string.link_failed_channel),
+            NotificationManager.IMPORTANCE_HIGH,
+        )
+        failedChannel.description = host.getString(R.string.link_failed_channel_description)
+        manager.createNotificationChannel(failedChannel)
     }
 
     /** Removes the foreground notification and station alerts explicitly instead of relying on the framework. */
@@ -172,6 +238,8 @@ internal class ForegroundResources(private val host: Service) {
         private const val STATION_DISCOVERY_CHANNEL_ID = "cits_station_discovery"
         private const val LEGACY_DEVICE_DISCOVERY_CHANNEL_ID = "cits_device_discovery"
         private const val NOTIFICATION_ID = 2301
+        private const val CONNECTION_FAILED_CHANNEL_ID = "cits_connection_failed"
+        private const val CONNECTION_FAILED_NOTIFICATION_ID = 2302
         private const val STATION_NOTIFICATION_ID_BASE = 2400
     }
 }

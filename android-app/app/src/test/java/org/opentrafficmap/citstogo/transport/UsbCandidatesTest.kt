@@ -86,4 +86,11 @@ class UsbSerialInterfacesTest {
         val composite = listOf(info(0, 1), info(1, 1), info(2, 2), info(3, 10, bulk = true))
         assertEquals(UsbSerialInterfaces(control = 2, data = 3), UsbSerialInterfaces.select(composite))
     }
+
+    @Test fun onlyTheReceiverIsOpenedWithoutLineSetup() {
+        assertEquals(
+            listOf(UsbSupport.Espressif, UsbSupport.Unsupported),
+            UsbSupport.entries.filter { it.needsLineSetup },
+        )
+    }
 }

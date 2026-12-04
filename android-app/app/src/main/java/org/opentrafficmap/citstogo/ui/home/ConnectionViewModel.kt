@@ -74,6 +74,8 @@ internal class ConnectionViewModel(
         if (repository.state.value.runtime.source is SourceState.Live) repository.dispatch(SessionCommand.Reconnect)
     }
 
+    fun retryConnection() = repository.dispatch(SessionCommand.RetryConnection)
+
     fun stopCapture() = repository.dispatch(SessionCommand.Stop)
     fun record(uri: String) = repository.dispatch(SessionCommand.Record(uri))
     fun stopRecording() = repository.dispatch(SessionCommand.StopRecording)

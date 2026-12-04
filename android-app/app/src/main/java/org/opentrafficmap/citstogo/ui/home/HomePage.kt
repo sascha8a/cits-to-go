@@ -21,21 +21,27 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.os.SystemClock
+import kotlinx.coroutines.delay
 import org.opentrafficmap.citstogo.util.sourceLabel
 import org.opentrafficmap.citstogo.util.brokerLabel
 import org.opentrafficmap.citstogo.util.recordingLabel
@@ -53,6 +59,7 @@ internal fun HomePage(
     onSelectDevice: (String) -> Unit,
     onSourceChange: (PacketSource) -> Unit,
     onRefresh: () -> Unit,
+    onRetry: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onStartPcap: () -> Unit,
@@ -64,7 +71,7 @@ internal fun HomePage(
 ) {
     val status = state.runtime
     val packetsPerSecond = rememberPacketRate(status.capture.packets, status.source.active)
-    HomeStatusBanner(status)
+    HomeStatusBanner(status, onRetry)
     state.vehicleProfile?.let { HomeVehicleProfile(it, state.reportsTrailer, status.tx.camEnabled, onOpenVehicleProfile) }
     Text(stringResource(R.string.home_source_title), fontSize = 20.sp, fontWeight = FontWeight.Medium)
     SourceTabs(
@@ -84,21 +91,35 @@ internal fun HomePage(
     HomeMetrics(status, packetsPerSecond, onOpenDiscoveredStations)
 }
 
+internal const val HOME_RETRY_TAG = "home_retry"
+
 @Composable
-private fun HomeStatusBanner(status: SessionRuntime) {
+internal fun HomeStatusBanner(status: SessionRuntime, onRetry: () -> Unit) {
     val context = LocalContext.current
-    val sourceLabel = context.sourceLabel(status.source)
-    val detail = "$sourceLabel | ${context.brokerLabel(status.publisher.phase)}"
-    val receiving = status.source.connected || (status.source as? SourceState.Replay)?.phase == ReplayPhase.Playing
-    val bannerColor = if (receiving) {
-        CitsTheme.colors.success
-    } else {
-        CitsTheme.colors.secondaryVariant
+    val link = (status.source as? SourceState.Live)?.link
+    // Counts the remaining retry time down; the link state itself does not change while polling.
+    val now by produceState(SystemClock.elapsedRealtime(), link) {
+        value = SystemClock.elapsedRealtime()
+        while (link is LinkState.Retry) {
+            delay(1_000)
+            value = SystemClock.elapsedRealtime()
+        }
     }
-    val bannerInk = if (receiving) {
-        CitsTheme.colors.onSuccess
-    } else {
-        CitsTheme.colors.onSecondaryVariant
+    val sourceLabel = context.sourceLabel(status.source, now)
+    val detail = "$sourceLabel | ${context.brokerLabel(status.publisher.phase)}"
+    // An open port is not yet a capture: only a valid frame shows that a receiver is behind it.
+    val verified = (link as? LinkState.Connected)?.verified == true
+    val receiving = verified || (status.source as? SourceState.Replay)?.phase == ReplayPhase.Playing
+    val failed = link is LinkState.Failed
+    val bannerColor = when {
+        receiving -> CitsTheme.colors.success
+        failed -> MaterialTheme.colorScheme.errorContainer
+        else -> CitsTheme.colors.secondaryVariant
+    }
+    val bannerInk = when {
+        receiving -> CitsTheme.colors.onSuccess
+        failed -> MaterialTheme.colorScheme.onErrorContainer
+        else -> CitsTheme.colors.onSecondaryVariant
     }
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -111,7 +132,7 @@ private fun HomeStatusBanner(status: SessionRuntime) {
         ) {
             Text(
                 when {
-                    status.source.connected -> stringResource(R.string.capture_active)
+                    verified -> stringResource(R.string.capture_active)
                     status.source == SourceState.Idle -> stringResource(R.string.capture_stopped)
                     else -> sourceLabel
                 },
@@ -120,6 +141,13 @@ private fun HomeStatusBanner(status: SessionRuntime) {
                 fontWeight = FontWeight.Bold,
             )
             Text(detail, color = bannerInk.copy(alpha = .9f), fontSize = 14.sp)
+            if (link is LinkState.Retry || failed) {
+                OutlinedButton(
+                    onClick = onRetry,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag(HOME_RETRY_TAG),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = bannerInk),
+                ) { Text(stringResource(R.string.link_retry_now)) }
+            }
         }
     }
 }

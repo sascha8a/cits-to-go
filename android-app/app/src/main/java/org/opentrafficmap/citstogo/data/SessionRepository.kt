@@ -26,7 +26,10 @@ sealed interface SessionCommand {
         val automatic: Boolean = false, val autoRecordTree: String? = null,
     ) : SessionCommand
     data object Stop : SessionCommand
+    /** The Activity is in the foreground again; re-check a link that is not up. */
     data object Reconnect : SessionCommand
+    /** The user asked to try a failing link again now. */
+    data object RetryConnection : SessionCommand
     data object Refresh : SessionCommand
     data class Record(val uri: String) : SessionCommand
     data object StopRecording : SessionCommand

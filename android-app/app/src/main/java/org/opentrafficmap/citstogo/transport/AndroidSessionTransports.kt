@@ -1,7 +1,6 @@
 package org.opentrafficmap.citstogo.transport
 
 import android.Manifest
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -30,14 +29,17 @@ internal class UsbReceiverDevice(internal val device: UsbDevice) {
 internal sealed interface UsbEvent {
     data class Attached(val device: UsbReceiverDevice?) : UsbEvent
     data class Detached(val deviceName: String?) : UsbEvent
-    data class PermissionResult(val deviceName: String?) : UsbEvent
+    data class PermissionResult(val deviceName: String?, val granted: Boolean, val answered: Boolean) : UsbEvent
 }
 
 /** [create] takes the label that tags the attempt's log lines. */
 internal data class TransportOpening(val create: (String) -> CtgByteTransport, val open: (CtgByteTransport) -> Unit)
 
 /** Android hardware access only. Source choice, retry, and permission-prompt policy live in the engine. */
-internal class AndroidSessionTransports(private val context: Context) {
+internal class AndroidSessionTransports(
+    private val context: Context,
+    private val permissions: UsbPermissionBroker,
+) {
     private val usb by lazy { context.getSystemService(UsbManager::class.java) }
     private val usbLogger = Logger.getLogger("org.opentrafficmap.citstogo.USB")
 
@@ -60,14 +62,11 @@ internal class AndroidSessionTransports(private val context: Context) {
     fun bluetoothDiagnostics(transport: CtgByteTransport?) =
         (transport as? BleGattSerial)?.debugParameters()
 
+    fun usbPermissionPromptFree(): Boolean = !permissions.busy
+
     fun requestUsbPermission(receiver: UsbReceiverDevice) {
-        usbLogger.info("Requesting USB permission from service: ${ConnectionDiagnostics.usb(receiver.device, usb)}")
-        val intent = Intent(ACTION_USB_PERMISSION).setPackage(context.packageName)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        runCatching {
-            usb.requestPermission(receiver.device, PendingIntent.getBroadcast(context, USB_PERMISSION_REQUEST_CODE, intent, flags))
-        }.onFailure { usbLogger.log(Level.WARNING, "USB permission request failed", it) }
+        runCatching { permissions.request(receiver.device, PermissionOrigin.Engine) }
+            .onFailure { usbLogger.log(Level.WARNING, "USB permission request failed", it) }
     }
 
     fun observeUsb(handler: Handler, onEvent: (UsbEvent) -> Unit): () -> Unit {
@@ -79,10 +78,6 @@ internal class AndroidSessionTransports(private val context: Context) {
                 val event = when (intent.action) {
                     UsbManager.ACTION_USB_DEVICE_ATTACHED -> UsbEvent.Attached(device?.let(::UsbReceiverDevice))
                     UsbManager.ACTION_USB_DEVICE_DETACHED -> UsbEvent.Detached(device?.deviceName)
-                    ACTION_USB_PERMISSION -> {
-                        usbLogger.info("Service USB permission result: device=${device?.deviceName} granted=${intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)}")
-                        UsbEvent.PermissionResult(device?.deviceName)
-                    }
                     else -> return
                 }
                 onEvent(event)
@@ -91,7 +86,10 @@ internal class AndroidSessionTransports(private val context: Context) {
         val filter = IntentFilter().apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-            addAction(ACTION_USB_PERMISSION)
+        }
+        // Every origin: a grant given from the UI also wakes a waiting link.
+        val stopPermissions = permissions.observe { result ->
+            handler.post { onEvent(UsbEvent.PermissionResult(result.deviceName, result.granted, result.answered)) }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.registerReceiver(receiver, filter, null, handler, Context.RECEIVER_NOT_EXPORTED)
@@ -99,11 +97,9 @@ internal class AndroidSessionTransports(private val context: Context) {
             @Suppress("DEPRECATION")
             context.registerReceiver(receiver, filter, null, handler)
         }
-        return { context.unregisterReceiver(receiver) }
-    }
-
-    private companion object {
-        const val USB_PERMISSION_REQUEST_CODE = 23
-        const val ACTION_USB_PERMISSION = "org.opentrafficmap.citstogo.action.USB_PERMISSION"
+        return {
+            stopPermissions()
+            context.unregisterReceiver(receiver)
+        }
     }
 }

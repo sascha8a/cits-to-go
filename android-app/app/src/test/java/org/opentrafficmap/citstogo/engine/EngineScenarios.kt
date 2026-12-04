@@ -6,12 +6,17 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.CRC32
 import kotlinx.coroutines.*
 import org.opentrafficmap.citstogo.data.OverflowPolicy
 import org.opentrafficmap.citstogo.data.WriterPhase
 import org.opentrafficmap.citstogo.transport.CtgByteTransport
 import org.opentrafficmap.citstogo.pcap.PcapReader
 import org.opentrafficmap.citstogo.protocol.CitsPacket
+import org.opentrafficmap.citstogo.protocol.Cobs
+import org.opentrafficmap.citstogo.protocol.CtgFrameDecoder
+import org.opentrafficmap.citstogo.transport.LinkFailure
 
 internal object EngineScenarios {
     private val usb = SourceSession(1, FrameSource.USB)
@@ -189,6 +194,62 @@ internal object EngineScenarios {
         check(closed.get() && !ready.get() && node.connectedTransport == null && node.phase.value == AttemptPhase.Closed)
     }
 
+    /** Runs a node over [read] with short deadlines; returns how often it verified and why it failed. */
+    private fun runUntilFailure(read: (ByteArray) -> Int): Pair<Int, Exception> = runBlocking {
+        val failure = CompletableDeferred<Exception>()
+        val verified = AtomicInteger()
+        val transport = object : CtgByteTransport {
+            override fun description() = "fake"
+            override fun read(buffer: ByteArray, timeoutMs: Int): Int {
+                Thread.sleep(10)
+                return read(buffer)
+            }
+            override fun writeAll(buffer: ByteArray, timeoutMs: Int) = Unit
+            override fun close() = Unit
+        }
+        val node = ConnectionNode(this, usb, { transport }, {}, { System.nanoTime() / 1_000_000 }, { 0L },
+            { it.startStreaming() }, { _, error -> failure.complete(error) }, {}, { _, _ -> }, { _, _ -> }, { _, _ -> },
+            onVerified = { verified.incrementAndGet() }, verifyTimeoutMs = 300, silenceTimeoutMs = 300)
+        try {
+            node.connect()
+            val error = withTimeout(5_000) { failure.await() }
+            verified.get() to error
+        } finally {
+            node.close()
+        }
+    }
+
+    fun garbageIsNotAReceiver() {
+        val (verified, error) = runUntilFailure { buffer -> byteArrayOf(1, 2, 3, 0).copyInto(buffer); 4 }
+        check(verified == 0)
+        check(LinkFailure.of(error) == LinkFailure.NoCtgData) { error.toString() }
+    }
+
+    fun firstFrameVerifiesOnceThenSilenceFails() {
+        val frames = AtomicInteger()
+        val record = txResultRecord()
+        // Two valid records, then only bytes that never decode: they must not keep the link alive.
+        val (verified, error) = runUntilFailure { buffer ->
+            val bytes = if (frames.incrementAndGet() <= 2) record else byteArrayOf(1, 2, 0)
+            bytes.copyInto(buffer)
+            bytes.size
+        }
+        check(verified == 1)
+        check(LinkFailure.of(error) == LinkFailure.Silent) { error.toString() }
+    }
+
+    /** A minimal valid CTG record: a TX result with its COBS delimiter. */
+    private fun txResultRecord(): ByteArray {
+        val decoded = ByteArray(CtgFrameDecoder.TX_RESULT_HEADER_LEN + CtgFrameDecoder.CRC_LEN)
+        "CTG1".toByteArray(Charsets.US_ASCII).copyInto(decoded, 0)
+        decoded[4] = 1
+        decoded[5] = CtgFrameDecoder.TYPE_TX_RESULT.toByte()
+        decoded[6] = CtgFrameDecoder.TX_RESULT_HEADER_LEN.toByte()
+        val crc = CRC32().apply { update(decoded, 0, decoded.size - CtgFrameDecoder.CRC_LEN) }.value
+        for (i in 0 until 4) decoded[decoded.size - CtgFrameDecoder.CRC_LEN + i] = (crc ushr (8 * i)).toByte()
+        return Cobs.encode(decoded) + byteArrayOf(0)
+    }
+
     fun replacementWaitsForNativeClose() = runBlocking {
         val closeStarted = CompletableDeferred<Unit>()
         val releaseClose = CountDownLatch(1)
@@ -256,6 +317,8 @@ fun main() {
         "recorder drain, PCAP round trip and replay EOF" to EngineScenarios::recordingAndReplay,
         "recorder failure" to EngineScenarios::recorderFailure,
         "recorder replacement during finalization" to EngineScenarios::recorderReplacementWaitsForFinalization,
+        "garbage is not a receiver" to EngineScenarios::garbageIsNotAReceiver,
+        "verification and silence" to EngineScenarios::firstFrameVerifiesOnceThenSilenceFails,
          "cancel opening transport" to EngineScenarios::cancelOpeningConnection,
          "replacement waits for native close" to EngineScenarios::replacementWaitsForNativeClose,
         "cancel opening replay" to EngineScenarios::cancelOpeningReplay)

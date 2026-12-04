@@ -6,6 +6,8 @@ class SerialPacketReader(
     private val onProtocolError: (String) -> Unit,
     private val onStatistics: (FirmwareStatistics) -> Unit = {},
     diagnosticSource: String = "Serial",
+    /** Called for every record that decodes, before it is dispatched: proof that the peer speaks CTG. */
+    private val onValidFrame: () -> Unit = {},
 ) {
     private val logger = java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.Protocol.$diagnosticSource")
     private val startedNanos = System.nanoTime()
@@ -50,6 +52,7 @@ class SerialPacketReader(
                 decodedFrame = true
                 logger.info("First valid CTG frame after ${(System.nanoTime() - startedNanos) / 1_000_000} ms: type=${frame.javaClass.simpleName} encodedBytes=$recordLength; firmware protocol confirmed")
             }
+            onValidFrame()
             when (frame) {
                 is CtgInboundFrame.Capture -> onPacket(frame.packet)
                 is CtgInboundFrame.TxResult -> onTxResult(frame)

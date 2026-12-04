@@ -10,6 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 p=app/src/main/java/org/opentrafficmap/citstogo
 kotlinc -cp "$coroutines" "$p/data/"{SinkState,PipelineState}.kt \
   "$p/engine/"{FrameGraph,NodeProbe,ConnectionNode,ReplayNode,RecorderNode,MqttPublisherNode}.kt \
-  "$p/transport/CtgByteTransport.kt" "$p/pcap/"{PcapReader,PcapReplay,PcapWriter,Radiotap}.kt "$p/mqtt/MiniMqttClient.kt "$p/protocol/"*.kt \
+  "$p/transport/"{CtgByteTransport,LinkFailure}.kt "$p/pcap/"{PcapReader,PcapReplay,PcapWriter,Radiotap}.kt \
+  "$p/mqtt/MiniMqttClient.kt" "$p/protocol/"*.kt \
   app/src/test/java/org/opentrafficmap/citstogo/engine/EngineScenarios.kt -d "$tmp/tests.jar"
 kotlin -cp "$tmp/tests.jar:$coroutines" org.opentrafficmap.citstogo.engine.EngineScenariosKt

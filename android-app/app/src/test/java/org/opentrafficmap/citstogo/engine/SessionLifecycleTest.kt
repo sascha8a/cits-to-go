@@ -3,13 +3,14 @@ package org.opentrafficmap.citstogo.engine
 import org.junit.Assert.*
 import org.junit.Test
 import org.opentrafficmap.citstogo.transport.ConnectionMode
+import org.opentrafficmap.citstogo.transport.LinkFailure
 import org.opentrafficmap.citstogo.data.*
 
 class SessionLifecycleTest {
     @Test fun stoppingDuringOpenRejectsTheLateReadyEvent() {
         val source = SourceLifecycle()
         source.start(CaptureIntent(ConnectionMode.USB, automatic = false))
-        source.waiting(LinkState.WaitingForPermission)
+        source.waiting(LinkState.WaitingForPermission("usb"))
         source.opening(1)
         source.stop()
         assertFalse(source.connected(1, "stale receiver"))
@@ -57,8 +58,32 @@ class SessionLifecycleTest {
         }
     }
 
+    @Test fun onlyTheCurrentOpenPortCanBecomeVerifiedAndOnlyOnce() {
+        val source = SourceLifecycle()
+        source.start(CaptureIntent(ConnectionMode.USB, automatic = false))
+        source.opening(1)
+        assertFalse(source.verified(1))
+        source.connected(1, "Receiver")
+        assertTrue(source.state.value.connected)
+        assertFalse(source.verified(2))
+        assertTrue(source.verified(1))
+        assertFalse(source.verified(1))
+        assertEquals(LinkState.Connected(1, "Receiver", verified = true), source.live?.link)
+    }
+
+    @Test fun givingUpKeepsTheCaptureRequestedAndEndsOnlyAnAutomaticOneAfterUnplug() {
+        val source = SourceLifecycle()
+        for (automatic in listOf(false, true)) {
+            source.start(CaptureIntent(ConnectionMode.USB, automatic))
+            source.waiting(LinkState.Failed(LinkFailure.NoDevice, "gone"))
+            assertTrue(source.state.value.active)
+            assertFalse(source.state.value.connected)
+            assertEquals(automatic, source.state.value.shouldStopAfterUnplug)
+        }
+    }
+
     @Test fun hostSeparatesForegroundAndWakeLockFromFinalization() {
-        val waiting = SourceState.Live(CaptureIntent(ConnectionMode.USB, false), LinkState.WaitingForPermission)
+        val waiting = SourceState.Live(CaptureIntent(ConnectionMode.USB, false), LinkState.WaitingForPermission())
         val connected = waiting.copy(link = LinkState.Connected(1, "Receiver"))
         assertEquals(HostPolicy(ForegroundWork.None, false, false), HostPolicy.forSession(SourceState.Idle, false, false, false))
         assertEquals(HostPolicy(ForegroundWork.None, false, true), HostPolicy.forSession(SourceState.Idle, false, false, true))

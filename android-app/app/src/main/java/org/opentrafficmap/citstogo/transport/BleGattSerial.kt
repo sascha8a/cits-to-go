@@ -37,7 +37,7 @@ class BleGattSerial(
     private val firstNotification = java.util.concurrent.atomic.AtomicBoolean()
     private var firstWriteCompleted = false
     private val bluetoothManager = context.getSystemService(BluetoothManager::class.java)
-    private val adapter = bluetoothManager.adapter ?: throw IOException("Bluetooth is not supported")
+    private val adapter = bluetoothManager.adapter ?: throw LinkException(LinkFailure.BluetoothUnavailable, "Bluetooth is not supported")
     private val incoming = LinkedBlockingQueue<ByteArray>(INCOMING_CAPACITY)
     private val gattLock = Any()
     private val writeLock = Any()
@@ -85,8 +85,8 @@ class BleGattSerial(
         val startedAt = System.nanoTime()
         logger.info("BLE prerequisites: ${ConnectionDiagnostics.bluetoothPermissions(context)}")
         logger.info("BLE connection starting; direct=${targetDevice != null} enabled=${adapter.isEnabled} timeoutMs=$timeoutMs")
-        if (!adapter.isEnabled) throw IOException("Bluetooth is turned off")
-        val scanner = adapter.bluetoothLeScanner ?: throw IOException("Bluetooth LE scanner unavailable")
+        if (!adapter.isEnabled) throw LinkException(LinkFailure.BluetoothUnavailable, "Bluetooth is turned off")
+        val scanner = adapter.bluetoothLeScanner ?: throw LinkException(LinkFailure.BluetoothUnavailable, "Bluetooth LE scanner unavailable")
         logger.fine("BLE scanner available; bondedDevices=${adapter.bondedDevices.size}; targetBond=${targetDevice?.bondState}")
         val found = CountDownLatch(1)
         val ready = CountDownLatch(1)
@@ -137,7 +137,7 @@ class BleGattSerial(
         }
         try {
             if (!found.await(timeoutMs, TimeUnit.MILLISECONDS)) {
-                throw IOException("No enrolled CITS-to-go Bluetooth device found; enroll this phone over USB first")
+                throw LinkException(LinkFailure.NoDevice, "No enrolled CITS-to-go Bluetooth device found; enroll this phone over USB first")
             }
             scanError.get()?.let { throw IOException(it) }
             if (!ready.await(timeoutMs, TimeUnit.MILLISECONDS)) {

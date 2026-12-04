@@ -34,7 +34,7 @@ class UsbCdcSerial(
         openedNanos = System.nanoTime()
         val conn = usbManager.openDevice(device) ?: run {
             logger.severe("UsbManager.openDevice returned null; permission=${usbManager.hasPermission(device)} attached=${usbManager.deviceList.containsKey(device.deviceName)}")
-            throw IOException("Unable to open USB device")
+            throw LinkException(LinkFailure.OpenDenied, "Unable to open USB device")
         }
         logger.fine("UsbManager.openDevice succeeded after ${sinceOpenMs()} ms")
         connection = conn
@@ -54,7 +54,7 @@ class UsbCdcSerial(
         val selected = UsbSerialInterfaces.select(interfaces) ?: run {
             logger.severe("No interface with bulk IN and OUT endpoints; not a serial device")
             close()
-            throw IOException("USB device has no serial interface")
+            throw LinkException(LinkFailure.NotSerial, "USB device has no serial interface")
         }
         // Forcing a claim detaches the kernel driver. That is fine for the receiver, but on another device it
         // would take the hardware away from Android (seen with USB WiFi chips and DAB receivers on head units).
@@ -73,8 +73,11 @@ class UsbCdcSerial(
             val control = device.getInterface(index)
             // Line coding and DTR/RTS are optional for the data stream, so a refused control claim is not fatal.
             if (runCatching { claim(conn, control, force) }.isSuccess) {
+                // Claimed either way: the flasher drives DTR/RTS itself through setControlLines.
                 controlInterfaceId = control.id
-                configureCdcAcm(conn, control.id, baudRate)
+                if (UsbSupport.of(device.vendorId, device.productId).needsLineSetup) {
+                    configureCdcAcm(conn, control.id, baudRate)
+                }
             }
         }
         logger.info(
@@ -89,7 +92,7 @@ class UsbCdcSerial(
         if (!conn.claimInterface(intf, force)) {
             val reason = if (force) "claim failed" else "it is in use by another driver"
             logger.warning("Could not claim USB interface ${intf.id} (class=${intf.interfaceClass}, force=$force): $reason")
-            throw IOException("Could not claim USB interface ${intf.id}: $reason")
+            throw LinkException(LinkFailure.InterfaceBusy, "Could not claim USB interface ${intf.id}: $reason")
         }
         claimedInterfaces += intf
     }

@@ -16,6 +16,12 @@ internal enum class UsbSupport {
 
     val automatic: Boolean get() = this != Unsupported
 
+    /**
+     * Whether line coding and DTR/RTS are sent on open. The USB-Serial-JTAG streams without them, and there
+     * those lines drive the chip's reset and download mode.
+     */
+    val needsLineSetup: Boolean get() = this != Receiver
+
     companion object {
         const val ESPRESSIF_USB_JTAG_SERIAL_PRODUCT_ID = 0x1001
 

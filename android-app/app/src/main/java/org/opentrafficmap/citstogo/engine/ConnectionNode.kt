@@ -1,7 +1,6 @@
 package org.opentrafficmap.citstogo.engine
 
 import java.io.Closeable
-import java.io.IOException
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -11,6 +10,8 @@ import org.opentrafficmap.citstogo.data.OverflowPolicy
 import org.opentrafficmap.citstogo.data.QueueGauge
 import org.opentrafficmap.citstogo.data.QueueName
 import org.opentrafficmap.citstogo.transport.CtgByteTransport
+import org.opentrafficmap.citstogo.transport.LinkException
+import org.opentrafficmap.citstogo.transport.LinkFailure
 import org.opentrafficmap.citstogo.protocol.*
 
 internal data class TxEnvelope(val requestId: Long, val packet: ByteArray)
@@ -32,6 +33,10 @@ internal class ConnectionNode(
     private val onStatistics: (ConnectionNode, FirmwareStatistics) -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val previousClose: Job? = null,
+    /** Called once, when the first valid CTG frame arrives. */
+    private val onVerified: (ConnectionNode) -> Unit = {},
+    private val verifyTimeoutMs: Long = VERIFY_TIMEOUT_MS,
+    private val silenceTimeoutMs: Long = SILENCE_TIMEOUT_MS,
 ) : Closeable {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]) + dispatcher)
     private val lifecycle = MutableStateFlow(AttemptPhase.Created)
@@ -72,24 +77,37 @@ internal class ConnectionNode(
         if (!lifecycle.compareAndSet(AttemptPhase.Ready, AttemptPhase.Streaming)) return
         val opened = connectedTransport ?: return
         val usb = session.source == FrameSource.USB
+        // Only the read coroutine touches these; the parser calls back on it.
+        var verified = false
+        var lastFrame = elapsedMs()
         val parser = SerialPacketReader(
             { packet -> if (phase.value == AttemptPhase.Streaming) onFrame(EngineFrame(session, packet, wallMs(), FrameDirection.RECEIVED)) },
             { if (phase.value == AttemptPhase.Streaming) onTx(this, it) },
             { if (phase.value == AttemptPhase.Streaming) onProtocolError(this, it) },
             { if (phase.value == AttemptPhase.Streaming) onStatistics(this, it) },
             diagnosticSource = "${if (usb) "USB" else "BLE"}.attempt-${session.id}",
+            onValidFrame = {
+                lastFrame = elapsedMs()
+                if (!verified && phase.value == AttemptPhase.Streaming) {
+                    verified = true
+                    onVerified(this)
+                }
+            },
         )
         scope.launch {
             val buffer = ByteArray(16 * 1024)
-            var lastActivity = elapsedMs()
+            lastFrame = elapsedMs()
             try {
                 while (isActive && phase.value == AttemptPhase.Streaming) {
-                    val count = runInterruptible { opened.read(buffer, 5_000) }
-                    if (count > 0) {
-                        lastActivity = elapsedMs()
-                        parser.accept(buffer, count)
-                    } else if (elapsedMs() - lastActivity > 15_000) {
-                        throw IOException("${session.source} transport silent for 15s")
+                    val count = runInterruptible { opened.read(buffer, READ_TIMEOUT_MS) }
+                    if (count > 0) parser.accept(buffer, count)
+                    // Bytes alone prove nothing; the firmware sends a statistics frame every second.
+                    val idle = elapsedMs() - lastFrame
+                    if (!verified && idle > verifyTimeoutMs) {
+                        throw LinkException(LinkFailure.NoCtgData, "No CITS-to-go data within ${verifyTimeoutMs / 1000}s")
+                    }
+                    if (verified && idle > silenceTimeoutMs) {
+                        throw LinkException(LinkFailure.Silent, "${session.source} receiver silent for ${silenceTimeoutMs / 1000}s")
                     }
                 }
             } catch (e: CancellationException) { throw e }
@@ -144,5 +162,8 @@ internal class ConnectionNode(
 
     private companion object {
         const val TX_CAPACITY = 64
+        const val READ_TIMEOUT_MS = 2_000
+        const val VERIFY_TIMEOUT_MS = 5_000L
+        const val SILENCE_TIMEOUT_MS = 5_000L
     }
 }

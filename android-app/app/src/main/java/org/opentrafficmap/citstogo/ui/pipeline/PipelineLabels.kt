@@ -60,10 +60,11 @@ import org.opentrafficmap.citstogo.data.WriterPhase
     }
     is LinkState -> when (this) {
         LinkState.WaitingForDevice -> R.string.pipeline_link_waiting_device
-        LinkState.WaitingForPermission -> R.string.pipeline_link_waiting_permission
+        is LinkState.WaitingForPermission -> R.string.pipeline_link_waiting_permission
         is LinkState.Opening -> R.string.pipeline_link_opening
-        is LinkState.Connected -> R.string.pipeline_link_connected
+        is LinkState.Connected -> if (verified) R.string.pipeline_link_receiving else R.string.pipeline_link_connected
         is LinkState.Retry -> R.string.pipeline_link_retry
+        is LinkState.Failed -> R.string.pipeline_link_failed
     }
     else -> null
 }

@@ -8,6 +8,7 @@ import org.opentrafficmap.citstogo.data.LinkState
 import org.opentrafficmap.citstogo.data.NodeStatus
 import org.opentrafficmap.citstogo.data.ReplayPhase
 import org.opentrafficmap.citstogo.data.WriterPhase
+import org.opentrafficmap.citstogo.transport.LinkFailure
 
 class NodePhaseStatusTest {
     @Test fun phasesMapToCommonStatus() {
@@ -18,7 +19,8 @@ class NodePhaseStatusTest {
         assertEquals(NodeStatus.Idle, ReplayPhase.Complete.status)
         assertEquals(NodeStatus.Starting, CamPhase.AwaitingLocation.status)
         assertEquals(NodeStatus.Running, LinkState.Connected(1, "USB").status)
-        assertEquals(NodeStatus.Degraded, LinkState.Retry("x").status)
+        assertEquals(NodeStatus.Degraded, LinkState.Retry(LinkFailure.IoError, "x", 0).status)
+        assertEquals(NodeStatus.Failed, LinkState.Failed(LinkFailure.NoDevice, "x").status)
     }
 
 }

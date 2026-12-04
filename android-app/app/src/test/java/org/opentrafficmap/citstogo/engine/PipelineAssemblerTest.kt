@@ -24,6 +24,7 @@ import org.opentrafficmap.citstogo.data.TransmissionState
 import org.opentrafficmap.citstogo.data.WriterPhase
 import org.opentrafficmap.citstogo.protocol.FirmwareStatistics
 import org.opentrafficmap.citstogo.transport.ConnectionMode
+import org.opentrafficmap.citstogo.transport.LinkFailure
 
 class PipelineAssemblerTest {
     private val connected = SourceState.Live(CaptureIntent(ConnectionMode.USB, automatic = false), LinkState.Connected(1, "USB"))
@@ -108,7 +109,7 @@ class PipelineAssemblerTest {
         assertEquals(listOf(QueueName.FirmwareUsb), firmware.queues.map { it.name })
         assertEquals(90L, live.edge(PipelineNodeId.Firmware, PipelineNodeId.Source)?.frames)
 
-        val retrying = SourceState.Live(CaptureIntent(ConnectionMode.USB, false), LinkState.Retry("gone"))
+        val retrying = SourceState.Live(CaptureIntent(ConnectionMode.USB, false), LinkState.Retry(LinkFailure.IoError, "gone", 0))
         assertNull(PipelineAssembler.assemble(inputs(source = retrying, firmware = stats)).node(PipelineNodeId.Firmware))
     }
 

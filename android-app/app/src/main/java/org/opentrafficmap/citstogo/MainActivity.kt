@@ -219,6 +219,15 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         setContent { CitsRoute(models, this) }
     }
 
+    /** The Activity is single-task, so later plug-ins arrive here instead of in a new instance. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        refreshDevices()
+        firmware.deviceChanged(connectedEsp32())
+        handlePlugInLaunch(intent)
+    }
+
     private fun observePlatformState() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -292,7 +301,10 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
 
     private fun handlePlugInLaunch(intent: Intent?) {
         if (intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
-        intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)?.let(receiverAccess::onPlugInLaunch)
+        // Any app can send this intent to the exported Activity; only a device that is really attached counts.
+        intent.parcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+            ?.takeIf { usbManager.deviceList.containsKey(it.deviceName) }
+            ?.let(receiverAccess::onPlugInLaunch)
     }
 
     override fun requestFirmwareFlash() {

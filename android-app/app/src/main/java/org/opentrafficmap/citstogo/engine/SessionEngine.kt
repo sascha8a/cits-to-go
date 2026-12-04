@@ -21,6 +21,7 @@ import org.opentrafficmap.citstogo.service.AndroidCamLocation
 import org.opentrafficmap.citstogo.service.ForegroundResources
 import org.opentrafficmap.citstogo.transport.AndroidSessionTransports
 import org.opentrafficmap.citstogo.transport.ConnectionMode
+import org.opentrafficmap.citstogo.transport.LinkFailure
 import org.opentrafficmap.citstogo.transport.TransportOpening
 import org.opentrafficmap.citstogo.transport.UsbCandidates
 import org.opentrafficmap.citstogo.transport.UsbEvent
@@ -62,7 +63,9 @@ internal class SessionEngine(
         scheduleObservationDrain()
     })
     private val drainObservations = Runnable { drainObservationBatch() }
-    private val reconnect = Runnable { if (connectionWanted && connection == null) openConnection() }
+    /** Link policy of the requested capture; null when no live link is wanted. */
+    private var supervisor: LinkSupervisor? = null
+    private val linkTimer = Runnable { drive(LinkEvent.Timer) }
     private var cachedStations = StationSnapshot()
     private var cachedMap: org.opentrafficmap.citstogo.livemap.LiveMapSnapshot? = null
     private var lastLog = ""
@@ -80,17 +83,18 @@ internal class SessionEngine(
     private val connectionMode get() = sources.live?.intent?.mode ?: ConnectionMode.USB
     private var forwarding = ForwardingPolicy.Disabled
     private var mqtt = MqttSettings()
-    private var selectedDeviceName: String? = null
-    /** Last logged [findDevice] outcome; the reconnect poll repeats it every 2 s. */
-    private var lastDeviceChoice: String? = null
-    /** Device already prompted for USB permission in this connection. */
-    private var permissionRequestedDeviceName: String? = null
+    /** The device picked for this capture, if the user picked one. */
+    private var requestedDeviceName: String? = null
+    /** USB devices already written to the log; the link poll sees the same ones every second. */
+    private var loggedInventory = emptySet<String>()
     /** True when the connection was started by a USB plug-in rather than the Start button. */
     private val autoStartedConnection get() = sources.live?.intent?.automatic == true
     /** See [scheduleAutoUnplugStop]. */
     private val autoUnplugStop = Runnable {
+        unplugStopScheduled = false
         if (sources.state.value.shouldStopAfterUnplug) stopEverything(AutoRecording.UNPLUGGED_NOTICE)
     }
+    private var unplugStopScheduled = false
     private var lastPacketCommitElapsedMs = 0L
     private var lastTxQueueFullStatusElapsedMs = 0L
     private var nextTxRequestId = 1L
@@ -107,6 +111,8 @@ internal class SessionEngine(
     private var lastLiveMapSnapshotElapsedMs = 0L
 
     private var lastError = ""
+    /** The last attempt failure shown, so the 1 s poll does not repeat it. */
+    private var lastFailureMessage = ""
     private var lastTxSummary = ""
     private var lastPacketSummary = ""
     private var firmwareStatistics: FirmwareStatistics? = null
@@ -151,30 +157,18 @@ internal class SessionEngine(
             is UsbEvent.Attached -> {
                 val device = event.device ?: return
                 handleDiscoveredDevice(device)
-                if (connectionWanted && connectionMode == ConnectionMode.USB && connection == null &&
-                    findDevice(selectedDeviceName)?.name == device.name
-                ) {
-                    selectedDeviceName = device.name
-                    permissionRequestedDeviceName = null
-                    scheduleConnectionReconnect(0)
-                }
+                drive(LinkEvent.Attached(device.name))
             }
             is UsbEvent.Detached -> {
-                if (connectionMode == ConnectionMode.USB && (event.deviceName == null || event.deviceName == selectedDeviceName)) {
-                    permissionRequestedDeviceName = null
-                    closeSerial("USB device detached", "device detached")
-                    if (connectionWanted) {
-                        scheduleConnectionReconnect(2_000)
-                        scheduleAutoUnplugStop()
-                    }
+                // Only the loss of a working receiver is news; one that never answered is just logged.
+                val receiving = (sources.live?.link as? LinkState.Connected)?.verified == true
+                drive(LinkEvent.Detached(event.deviceName))
+                if (receiving && connection == null && sources.live?.link !is LinkState.Failed) {
+                    publishStatus(resources.deviceDetachedMessage())
                 }
             }
-            is UsbEvent.PermissionResult -> {
-                // A denial ends the wait too, but the reconnect check must not ask again.
-                if (sources.live?.link == LinkState.WaitingForPermission &&
-                    connectionMode == ConnectionMode.USB && event.deviceName == selectedDeviceName
-                ) scheduleConnectionReconnect(0)
-            }
+            is UsbEvent.PermissionResult ->
+                drive(LinkEvent.PermissionResult(event.deviceName, event.granted, event.answered))
         }
     }
 
@@ -228,7 +222,8 @@ internal class SessionEngine(
                 is SessionCommand.Replay -> startReplay(command)
                 SessionCommand.StopReplay -> stopReplay(log = true)
                 SessionCommand.Refresh -> publishStatus(null)
-                SessionCommand.Reconnect -> resumeInterruptedConnection()
+                SessionCommand.Reconnect -> { publishStatus(null); drive(LinkEvent.Resumed) }
+                SessionCommand.RetryConnection -> drive(LinkEvent.RetryRequested)
                 is SessionCommand.ClearStations -> clearDiscoveredStations(command.includeRoadSideUnits)
                 is SessionCommand.ConfigureCam -> cam.configure(command.enabled, command.stationType, command.intervalMs,
                     command.randomize, command.randomizationIntervalMs, command.dimensions)
@@ -323,25 +318,25 @@ internal class SessionEngine(
         autoStarted: Boolean = false,
     ) {
         if (connectionWanted || replayWanted || camEnabled) stopBridge()
-        closeSerial(null, "startBridge")
+        closeSerial("startBridge")
         stopReplay(log = false)
         liveMapStore.clear()
         cachedMap = null
         lastLiveMapSnapshotElapsedMs = 0L
         sources.start(CaptureIntent(requestedConnectionMode, autoStarted))
-        handler.removeCallbacks(autoUnplugStop)
-        selectedDeviceName = deviceName?.takeIf { it.isNotBlank() }
-        permissionRequestedDeviceName = null
+        cancelAutoUnplugStop()
+        requestedDeviceName = deviceName?.takeIf { it.isNotBlank() }
+        supervisor = LinkSupervisor(requestedConnectionMode, requestedDeviceName, autoStartedConnection,
+            SystemClock::elapsedRealtime)
+        lastFailureMessage = ""
+        resources.clearConnectionFailed()
         mqtt = settings.mqtt()
         applyMqttEnablement()
         // Re-claim foreground: a start can arrive while a previous stop is still tearing down.
         reconcileHost()
         repository.takeArmedRecording()?.let(::startPcap)
         ensureMaintenanceRunning()
-        openConnection()
-        if (autoStartedConnection && connectionMode == ConnectionMode.USB && connection == null &&
-            findDevice(selectedDeviceName) == null
-        ) scheduleAutoUnplugStop()
+        drive(LinkEvent.Start)
         publishStatus(if (forwarding != ForwardingPolicy.Disabled && publisher != null) "Capture started" else "Capture started without MQTT")
     }
 
@@ -374,9 +369,10 @@ internal class SessionEngine(
 
     private fun stopBridge() {
         sources.stop()
-        handler.removeCallbacks(autoUnplugStop)
-        handler.removeCallbacks(reconnect)
-        closeSerial(null, "stopBridge")
+        supervisor = null
+        cancelAutoUnplugStop()
+        handler.removeCallbacks(linkTimer)
+        closeSerial("stopBridge")
         stopReplay(log = false)
         graph.deactivate()
         if (camEnabled) cam.stop()
@@ -386,63 +382,83 @@ internal class SessionEngine(
         stopPcap(log = false)
     }
 
-    private fun openConnection() {
-        if (destroyed || !connectionWanted || connection != null) return
-        when (connectionMode) {
-            ConnectionMode.USB -> openUsb()
-            ConnectionMode.BLUETOOTH -> openBluetooth()
+    /** Hands [event] to the link policy and carries out what it decides. */
+    private fun drive(event: LinkEvent) {
+        val link = supervisor ?: return
+        if (destroyed || !connectionWanted) return
+        apply(link.on(event, linkEnvironment()))
+    }
+
+    private fun linkEnvironment(): LinkEnvironment {
+        if (connectionMode == ConnectionMode.BLUETOOTH) {
+            return LinkEnvironment(bluetoothPermitted = transports.hasBluetoothPermission())
+        }
+        val devices = transports.usbDevices()
+        val names = devices.mapTo(HashSet()) { it.name }
+        devices.filter { it.name !in loggedInventory }
+            .forEach { usbLogger.info("USB inventory: ${transports.describeUsb(it)}") }
+        loggedInventory = names
+        return LinkEnvironment(
+            candidates = devices.map { LinkCandidate(it.candidate, transports.hasUsbPermission(it)) },
+            permissionPromptFree = transports.usbPermissionPromptFree(),
+        )
+    }
+
+    private fun apply(step: LinkStep) {
+        handler.removeCallbacks(linkTimer)
+        // Scheduled first: an action may report back into the policy, which then reschedules.
+        step.timerMs?.let { handler.postDelayed(linkTimer, it) }
+        step.note?.let { usbLogger.info("${connectionMode.label} link: $it") }
+        step.close?.let { closeSerial(it) }
+        step.link?.let(::showLink)
+        when (val action = step.action) {
+            is LinkAction.Open -> open(action.device)
+            is LinkAction.RequestPermission -> findDevice(action.device)?.let {
+                publishStatus("Grant USB permission in the app")
+                transports.requestUsbPermission(it)
+            }
+            null -> Unit
+        }
+        if (sources.live?.link !is LinkState.Failed) resources.clearConnectionFailed()
+    }
+
+    /** Publishes a waiting state and says so once, not on every poll. */
+    private fun showLink(state: LinkState) {
+        val previous = sources.live?.link ?: return
+        sources.waiting(state)
+        when (state) {
+            is LinkState.Failed -> if (previous != state) {
+                val message = resources.failureMessage(state.cause)
+                logger.severe("Link failed: ${state.cause}: ${state.detail}")
+                resources.connectionFailed(message)
+                reportError(message)
+                reassessLifetime()
+            }
+            is LinkState.WaitingForDevice -> {
+                scheduleAutoUnplugStop()
+                if (previous != state) publishStatus(null)
+            }
+            else -> if (previous != state) publishStatus(null)
         }
     }
 
-    /**
-     * Called when the Activity resumes. The USB prompt is shown once per connection and cannot appear
-     * while backgrounded, so allow it again and reconnect immediately.
-     */
-    private fun resumeInterruptedConnection() {
-        permissionRequestedDeviceName = null
-        publishStatus(null)
-        if (connectionWanted && connection == null) scheduleConnectionReconnect(0)
-    }
-
-    private fun openUsb() {
-        val device = findDevice(selectedDeviceName)
-        if (device == null) {
-            sources.waiting(LinkState.WaitingForDevice)
-            publishStatus(null)
-            scheduleConnectionReconnect(2_000)
+    private fun open(deviceName: String?) {
+        if (connection != null) return
+        if (deviceName == null) {
+            startConnectionNode(FrameSource.BLUETOOTH, transports.bluetoothOpening())
             return
         }
-        selectedDeviceName = device.name
-        if (!transports.hasUsbPermission(device)) {
-            sources.waiting(LinkState.WaitingForPermission)
-            publishStatus("Grant USB permission in the app")
-            requestUsbPermission(device)
-            scheduleConnectionReconnect(2_000)
+        val device = findDevice(deviceName)
+        if (device == null) {
+            // Gone between the decision and now.
+            drive(LinkEvent.Failed(LinkFailure.NoDevice, "USB device detached"))
             return
         }
         startConnectionNode(FrameSource.USB, transports.usbOpening(device))
     }
 
-    /** Prompts at most once per device and connection, so the reconnect poll does not nag. */
-    private fun requestUsbPermission(device: UsbReceiverDevice) {
-        if (permissionRequestedDeviceName == device.name) {
-            usbLogger.fine("USB permission already requested for ${device.name}; not asking again")
-            return
-        }
-        permissionRequestedDeviceName = device.name
-        transports.requestUsbPermission(device)
-    }
-
-    private fun openBluetooth() {
-        if (!transports.hasBluetoothPermission()) {
-            sources.waiting(LinkState.WaitingForPermission)
-            lastError = "Grant Bluetooth permission in the app"
-            publishStatus(lastError)
-            scheduleConnectionReconnect(2_000)
-            return
-        }
-        startConnectionNode(FrameSource.BLUETOOTH, transports.bluetoothOpening())
-    }
+    private fun findDevice(deviceName: String): UsbReceiverDevice? =
+        transports.usbDevices().firstOrNull { it.name == deviceName }
 
     private fun startConnectionNode(source: FrameSource, opening: TransportOpening) {
         val token = SourceSession(sessionIds.incrementAndGet(), source)
@@ -455,11 +471,18 @@ internal class SessionEngine(
                     if (!sources.connected(token.id, checkNotNull(owner.description))) return@post
                     graph.activate(token)
                     reconcileHost()
-                    handler.removeCallbacks(autoUnplugStop)
+                    cancelAutoUnplugStop()
                     lastError = ""
+                    drive(LinkEvent.Opened)
                     owner.startStreaming()
                     publishStatus("${connectionMode.label} connected")
                 } catch (e: Exception) { handleSerialError(owner, e) }
+            } },
+            onVerified = { owner -> handler.post {
+                if (destroyed || connection !== owner || !sources.verified(token.id)) return@post
+                lastFailureMessage = ""
+                drive(LinkEvent.Verified)
+                publishStatus("Receiving data over ${connectionMode.label}")
             } },
             onFailure = { owner, error -> handler.post { handleSerialError(owner, error) } },
             onFrame = { graph.emit(it) },
@@ -473,8 +496,8 @@ internal class SessionEngine(
         node.connect()
     }
 
-    /** [reason] is for the log; [message], if any, is also shown to the user. */
-    private fun closeSerial(message: String?, reason: String) {
+    /** [reason] is for the log. */
+    private fun closeSerial(reason: String) {
         val old = connection
         old?.let { logger.info("Closing attempt-${it.session.id} in phase ${it.phase.value}: $reason") }
         connection = null
@@ -503,10 +526,6 @@ internal class SessionEngine(
         if (pendingTx.isNotEmpty()) {
             txFailed += pendingTx.size
             pendingTx.clear()
-        }
-        if (message != null) {
-            sources.waiting(LinkState.WaitingForDevice)
-            publishStatus(message)
         }
     }
 
@@ -570,7 +589,7 @@ internal class SessionEngine(
             repository.armRecording(null)
             stopPcap(log = false)
         }
-        closeSerial(null, "startReplay")
+        closeSerial("startReplay")
         stopReplay(log = false)
         liveMapStore.clear()
         cachedMap = null
@@ -808,21 +827,17 @@ internal class SessionEngine(
     private fun handleSerialError(owner: ConnectionNode, error: Exception) {
         if (destroyed || connection !== owner) return
         logger.log(java.util.logging.Level.WARNING, "${connectionMode.label} attempt-${owner.session.id} failed", error)
-        closeSerial(null, "handleSerialError")
-        lastError = "Connection failed: ${error.message}"
-        sources.waiting(LinkState.Retry(lastError))
-        publishStatus(lastError)
-        if (connectionWanted) {
-            scheduleConnectionReconnect(2_000)
-            if (connectionMode == ConnectionMode.USB && findDevice(selectedDeviceName) == null) scheduleAutoUnplugStop()
-        }
-    }
-
-    private fun scheduleConnectionReconnect(delayMs: Long) {
-        if (!connectionWanted || destroyed) return
-        handler.removeCallbacks(reconnect)
-        logger.fine("Reconnect scheduled in $delayMs ms")
-        handler.postDelayed(reconnect, delayMs)
+        closeSerial("handleSerialError")
+        val message = "Connection failed: ${error.message}"
+        val repeated = message == lastFailureMessage
+        lastFailureMessage = message
+        lastError = message
+        drive(LinkEvent.Failed(LinkFailure.of(error), error.message ?: error.javaClass.simpleName))
+        // The poll retries every second; only a new reason is worth another message.
+        publishStatus(message.takeIf { !repeated && sources.live?.link !is LinkState.Failed })
+        if (connectionWanted && connectionMode == ConnectionMode.USB &&
+            transports.usbDevices().none { it.name == supervisor?.boundDevice }
+        ) scheduleAutoUnplugStop()
     }
 
     /**
@@ -830,28 +845,14 @@ internal class SessionEngine(
      * period covers firmware resets and re-enumeration. Manually started captures keep retrying.
      */
     private fun scheduleAutoUnplugStop() {
-        if (!autoStartedConnection) return
-        handler.removeCallbacks(autoUnplugStop)
+        if (!autoStartedConnection || unplugStopScheduled) return
+        unplugStopScheduled = true
         handler.postDelayed(autoUnplugStop, AUTO_UNPLUG_STOP_MS)
     }
 
-    /** The requested device if attached, else the best Espressif receiver; never an arbitrary USB device. */
-    private fun findDevice(deviceName: String?): UsbReceiverDevice? {
-        val devices = transports.usbDevices()
-        val chosen = UsbCandidates.choose(devices, deviceName) { it.candidate }
-        val reason = when {
-            chosen == null -> "no Espressif receiver and no attached pick"
-            chosen.name == deviceName -> "requested device"
-            else -> "automatic receiver"
-        }
-        val summary = "$reason; requested=$deviceName chosen=${chosen?.name} attached=" +
-            devices.sortedBy { it.name }.joinToString { "${it.name} ${it.candidate.support}" }
-        if (summary != lastDeviceChoice) {
-            lastDeviceChoice = summary
-            usbLogger.info("USB device choice: $summary")
-            devices.forEach { usbLogger.info("USB inventory: ${transports.describeUsb(it)}") }
-        }
-        return chosen
+    private fun cancelAutoUnplugStop() {
+        unplugStopScheduled = false
+        handler.removeCallbacks(autoUnplugStop)
     }
 
     private fun handleDiscoveredDevice(device: UsbReceiverDevice) {
@@ -939,7 +940,8 @@ internal class SessionEngine(
     }
 
     private fun hasConnectedDevicePrerequisite(): Boolean = when (connectionMode) {
-        ConnectionMode.USB -> findDevice(selectedDeviceName)?.let(transports::hasUsbPermission) == true
+        ConnectionMode.USB -> UsbCandidates.choose(transports.usbDevices(), supervisor?.boundDevice ?: requestedDeviceName) { it.candidate }
+            ?.let(transports::hasUsbPermission) == true
         ConnectionMode.BLUETOOTH -> transports.hasBluetoothPermission()
     }
 
@@ -966,9 +968,9 @@ internal class SessionEngine(
     /** Single teardown path for every kind of stop. Idempotent. */
     private fun stopEverything(message: String = "Capture stopped") {
         handler.removeCallbacks(maintenance)
-        handler.removeCallbacks(reconnect)
-        handler.removeCallbacks(autoUnplugStop)
         stopBridge()
+        // Not in stopBridge: a service that Android tears down must leave the failure visible.
+        resources.clearConnectionFailed()
         publishStatus(message)
         reassessLifetime()
     }

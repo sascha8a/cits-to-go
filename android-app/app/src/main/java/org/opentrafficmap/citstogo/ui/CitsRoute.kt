@@ -157,6 +157,7 @@ private fun HomeRoute(model: ConnectionViewModel, platform: MainScreenPlatform, 
     HomePage(
         state = state,
         onSelectDevice = model::selectDevice,
+        onRetry = model::retryConnection,
         onSourceChange = model::setPacketSource,
         onRefresh = platform::refreshDevices,
         onStart = platform::requestCapture,
