@@ -8,9 +8,9 @@ Run from `android-app`:
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:compileDebugAndroidTestKotlin
 ```
 
-All four tasks passed for 2.69.0. Unit tests: 501 passed, 19 skipped, 0 failed. Lint: 0 errors, 96 warnings in the baseline, none new. The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Instrumentation sources compiled; instrumentation was not run on a device.
+All four tasks passed for 2.70.2. Unit tests: 542 passed, 19 skipped, 0 failed. Lint: 0 errors, warnings in the baseline only, none new. The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Instrumentation sources compiled; instrumentation was not run on a device.
 
-The unit suite covers transport/replay cancellation, stale events after source replacement, manual versus automatic unplug policy, host lifetime, recorder replacement and failure isolation, MQTT freshness dropping during broker failure, and SREM approval, timeout and out-of-order results. Packet validation uses `tshark`. Lint uses the Compose-compatible engine configured in `gradle.properties`.
+The unit suite covers transport/replay cancellation, stale events after source replacement, manual versus automatic unplug policy, host lifetime, recorder replacement and failure isolation, MQTT freshness dropping during broker failure and exact queue accounting under concurrent offers, and SREM approval, timeout and out-of-order results. Packet validation uses `tshark`. Lint uses the Compose-compatible engine configured in `gradle.properties`.
 
 The original PCAP captures are local files excluded from Git. Without them, the corresponding tests report skipped. Set `FIELD_PCAP_DIR=/path/to/captures` to require the original named `cits-*.pcap` fixtures, or `EXAMPLE_PCAP_DIR=/path/to/examples` for the separate example-capture suite.
 

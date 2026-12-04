@@ -8,6 +8,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import org.opentrafficmap.citstogo.data.BrokerPhase
 import org.opentrafficmap.citstogo.data.OverflowPolicy
 import org.opentrafficmap.citstogo.data.PipelineNodeId
@@ -67,7 +69,7 @@ internal class MqttPublisherNode(
                             runInterruptible { broker.publishStats((now - connectedAt) / 1_000) }
                             lastStatsAt = now
                         }
-                        val first = withTimeoutOrNull(POLL_MS) { queue.receive() } ?: continue
+                        val first = receiveWithin(POLL_MS) ?: continue
                         meter.dequeued()
                         val batch = ArrayList<EngineFrame>(minOf(requested.batchThreshold, MAX_BATCH).coerceAtLeast(1))
                         batch.add(first)
@@ -75,7 +77,7 @@ internal class MqttPublisherNode(
                         while (batch.size < requested.batchThreshold && batch.size < MAX_BATCH && config.get() === requested) {
                             val remaining = deadline - elapsedMs()
                             if (remaining <= 0) break
-                            val next = withTimeoutOrNull(remaining) { queue.receive() } ?: break
+                            val next = receiveWithin(remaining) ?: break
                             meter.dequeued()
                             batch.add(next)
                         }
@@ -101,6 +103,18 @@ internal class MqttPublisherNode(
                 }
             }
         }
+    }
+
+    /**
+     * Receives within [timeoutMs]. Select commits once, so a frame handed over at the exact timeout
+     * cannot be cancelled with its result discarded the way [withTimeoutOrNull] around
+     * [Channel.receive] can; such a lost frame would also stay uncounted and permanently skew the
+     * queue gauge by one.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun receiveWithin(timeoutMs: Long): EngineFrame? = select {
+        queue.onReceiveCatching { it.getOrNull() }
+        onTimeout(timeoutMs) { null }
     }
 
     /** Publishes the fresh frames of one batch; a failed socket costs the whole batch. */

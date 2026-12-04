@@ -80,6 +80,42 @@ class MqttPublisherNodeTest {
         }
     }
 
+    /**
+     * Frames taken from the queue must be accounted exactly once: every offered frame is published
+     * or dropped, and the gauge returns to zero. Producers mix bursts with paced arrivals so frames
+     * land at every phase of the worker's poll window, including its timeout boundary.
+     */
+    @Test
+    fun queueAccountingStaysExactUnderConcurrentOffers() = runBlocking {
+        val broker = FakeBroker()
+        try {
+            MqttPublisherNode(this, "test", { System.nanoTime() / 1_000_000 }, { now }).use { node ->
+                node.configure(MqttConfiguration("mqtt://127.0.0.1:${broker.port}", "test", 16, 40))
+                withTimeout(3_000) { node.broker.first { it.phase == BrokerPhase.Connected } }
+                val offers = 30_000
+                val producers = (1..3).map { n ->
+                    Thread({
+                        repeat(offers / 3) { i ->
+                            node.offer(frame(n * 10_000L + i))
+                            if (i % 53 == 0) Thread.sleep(1)
+                        }
+                    }, "offer-$n").apply { isDaemon = true }.also { it.start() }
+                }
+                producers.forEach { it.join(30_000) }
+                assertTrue("frames were never all accounted: ${node.state()}",
+                    awaitUntil(10_000) { node.state().published + node.state().dropped >= offers })
+                val state = node.state()
+                val probe = node.probe()
+                assertTrue(state.published > 0)
+                assertEquals(offers.toLong(), state.published + state.dropped)
+                assertEquals(0, probe.queues.single().depth)
+                assertEquals(0L, state.queued)
+            }
+        } finally {
+            broker.close()
+        }
+    }
+
     /** Answers CONNECT, records every packet-topic PUBLISH it sees. */
     private class FakeBroker : AutoCloseable {
         private val server = ServerSocket(0)

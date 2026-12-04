@@ -31,17 +31,22 @@ internal class QueueMeter(val name: QueueName, val capacity: Int, val policy: Ov
         highWater.accumulateAndGet(now, ::maxOf)
     }
 
-    fun dequeued() { depth.updateAndGet { (it - 1).coerceAtLeast(0) } }
+    /**
+     * Exact counterpart of [enqueued]: may transiently go one below zero when a consumer takes a
+     * frame whose [enqueued] count is still in flight on the producer; it converges once that
+     * count lands. Display readers clamp, so the transient is never shown.
+     */
+    fun dequeued() { depth.decrementAndGet() }
 
     /** Elements left behind when the queue is discarded; they are no longer in flight. */
     fun cleared() { depth.set(0) }
 
     fun accepted(): Long = accepted.get()
-    fun depth(): Int = depth.get()
+    fun depth(): Int = depth.get().coerceAtLeast(0)
 
     /** Returns the gauge and starts a new high-water window at the current depth. */
     fun sample(): QueueGauge {
-        val current = depth.get()
+        val current = depth.get().coerceAtLeast(0)
         val peak = highWater.getAndSet(current).coerceAtLeast(current)
         return QueueGauge(name, current, capacity, peak, policy)
     }
