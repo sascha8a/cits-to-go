@@ -28,6 +28,7 @@ internal class SettingsViewModel(
     fun setDebugMenuEnabled(enabled: Boolean) = preferences.setDebugMenuEnabled(enabled)
     fun setThemeMode(mode: ThemeMode) = preferences.setThemeMode(mode)
     fun setDisplayAlwaysOn(enabled: Boolean) = preferences.setDisplayAlwaysOn(enabled)
+    fun setSmoothPosition(enabled: Boolean) = preferences.setSmoothPosition(enabled)
     fun setStationDiscoveryNotification(enabled: Boolean) = preferences.setNotifyStationDiscovery(enabled)
     fun setAppUpdateNotification(enabled: Boolean) = preferences.setNotifyAppUpdate(enabled)
     fun setAutoConnectOnPlugin(enabled: Boolean) = preferences.setAutoConnectOnPlugin(enabled)
@@ -52,6 +53,7 @@ internal class SettingsViewModel(
             AutoRecording.folderLabel(autoRecordFolderUri),
             retryIntervalSeconds = retryIntervalSeconds,
             giveUpSeconds = giveUpSeconds,
+            smoothPosition = smoothPosition,
         )
     }
 }

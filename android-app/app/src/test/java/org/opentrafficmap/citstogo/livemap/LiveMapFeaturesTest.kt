@@ -155,6 +155,18 @@ class LiveMapFeaturesTest {
     }
 
     @Test
+    fun staleRoadSideUnitsAndDenmsCarryTheirState() {
+        fun stale(collection: FeatureCollection) = collection.features()!!.map { it.getBooleanProperty(LiveMapFeatures.STALE) }
+        val line = listOf(GeoPosition(48.1, 16.2), GeoPosition(48.2, 16.3))
+        val staleDenm = roadworks.copy(stale = true, eventZone = line, traces = listOf(line))
+
+        assertEquals(listOf(false, true), stale(LiveMapFeatures.roadSideUnits(listOf(trafficLight, trafficLight.copy(stale = true)))))
+        assertEquals(listOf(false, true), stale(LiveMapFeatures.denms(listOf(roadworks, staleDenm))))
+        assertEquals(listOf(true), stale(LiveMapFeatures.denmZones(listOf(staleDenm))))
+        assertEquals(listOf(true), stale(LiveMapFeatures.denmTraces(listOf(staleDenm))))
+    }
+
+    @Test
     fun focusIsAPinAtTheStationPosition() {
         val station = DiscoveredStation(macAddress = "02:42:42:00:00:05", latitudeE7 = 481_234_567, longitudeE7 = 162_345_678)
         val pin = requireNotNull(FocusMarker.of(station))

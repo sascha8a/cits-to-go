@@ -35,14 +35,17 @@ CAM page):
 
 ## Data population
 
+- The position comes from the [GNSS node](GNSS.md), predicted to the generation
+  time; with smoothing off it is the latest fix as reported.
 - `generationDeltaTime` is the TAI reference-position timestamp modulo
   65,536 ms from the ITS epoch (2004-01-01 UTC), including the five leap
   seconds introduced since that epoch.
 - Latitude and longitude use 0.1 microdegree units.
 - Altitude uses centimetres.
 - Heading uses 0.1 degree and speed uses centimetres per second.
-- Android horizontal, vertical, bearing, and speed accuracy values are mapped
-  to the corresponding confidence fields.
+- The confidence fields are 95 % values. Android reports 68 %, so they are
+  converted (before 2.74.0 they were copied unchanged and so understated). The
+  position accuracy indicator is set only for a 95 % radius of at most 5 m.
 - Sensor values unavailable from Android are encoded using their standardized
   unavailable values.
 - Vehicle length, width and trailer come from the vehicle profile
@@ -60,8 +63,9 @@ CAM page):
   and the length of the trailer is then unknown, also when it is set as
   included in the length; this is how a cyclist reports its trailer. Without
   a length and without a trailer, it sends unavailable (4).
-- A position older than five seconds is not advertised; CAM broadcast waits
-  until a fresh phone location is available.
+- A position older than five seconds, a mock location or an approximate-only
+  location is not advertised; CAM broadcast needs the precise location
+  permission and waits until a fresh fix is available.
 - RSU uses `RSUContainerHighFrequency`; all other selectable station types use
   `BasicVehicleContainerHighFrequency`. The app offers ten vehicle profiles
   (station types 1–8, 10 and 11) on the CAM Broadcast page and in Settings.

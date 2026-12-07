@@ -12,13 +12,11 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
-import android.location.Location
-import android.location.LocationListener
 import android.location.LocationManager
+import androidx.core.location.LocationManagerCompat
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
@@ -45,13 +43,13 @@ import org.opentrafficmap.citstogo.transport.ConnectionDiagnostics
 import org.opentrafficmap.citstogo.transport.ConnectionMode
 import org.opentrafficmap.citstogo.ui.CitsRoute
 import org.opentrafficmap.citstogo.ui.CitsScreenModels
-import org.opentrafficmap.citstogo.ui.DevicePosition
 import org.opentrafficmap.citstogo.ui.MainScreenPlatform
 import org.opentrafficmap.citstogo.ui.ShellViewModel
 import org.opentrafficmap.citstogo.ui.UsbAction
 import org.opentrafficmap.citstogo.ui.UsbPermissionViewModel
 import org.opentrafficmap.citstogo.ui.cam.CamDraft
 import org.opentrafficmap.citstogo.ui.cam.CamViewModel
+import org.opentrafficmap.citstogo.ui.driver.DriverViewModel
 import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
 import org.opentrafficmap.citstogo.ui.home.ConnectionViewModel
 import org.opentrafficmap.citstogo.ui.home.ReceiverAccess
@@ -65,6 +63,8 @@ import org.opentrafficmap.citstogo.ui.settings.EnrollmentViewModel
 import org.opentrafficmap.citstogo.ui.settings.SettingsViewModel
 import org.opentrafficmap.citstogo.ui.stations.StationsViewModel
 import org.opentrafficmap.citstogo.util.parcelableExtra
+
+private const val POSITION_INTERVAL_MS = 500L
 
 class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatform {
     private val app get() = application as CitsApplication
@@ -95,6 +95,9 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     private val map: MapViewModel by viewModels {
         viewModelFactory { initializer { MapViewModel(app.sessions, app.uiPreferences, app.devicePosition) } }
     }
+    private val driver: DriverViewModel by viewModels {
+        viewModelFactory { initializer { DriverViewModel(app.sessions, app.uiPreferences, app.devicePosition) } }
+    }
     private val settingsModel: SettingsViewModel by viewModels {
         viewModelFactory { initializer { SettingsViewModel(app.uiPreferences, app.statusMessages) } }
     }
@@ -107,13 +110,13 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
 
     private var positionPageActive = false
     private var positionPermissionOffered = false
-    private var positionUpdatesRegistered = false
-    private val positionListener = LocationListener(::publishPosition)
+    private var positionLease: AutoCloseable? = null
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
         val granted = grants.values.any { it }
+        app.gnss.refresh()
         if (connection.permissions.finishLocation()) cam.onLocationPermissionResult(granted)
         if (positionPageActive) {
             if (!granted) messages.show("Location permission denied; position marker disabled")
@@ -214,7 +217,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         observePlatformState()
         // Built here, not inside composition, so every ViewModel exists while the Activity does.
         val models = CitsScreenModels(
-            shell, connection, stations, cam, intersection, map, settingsModel, enrollment, firmware, logs, pipeline,
+            shell, connection, stations, cam, intersection, map, driver, settingsModel, enrollment, firmware, logs, pipeline,
         )
         setContent { CitsRoute(models, this) }
     }
@@ -262,6 +265,8 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     override fun onResume() {
         super.onResume()
         refreshDevices()
+        // The permission may have changed in the system settings.
+        app.gnss.refresh()
         connection.resumeCapture()
         settingsModel.setBatteryOptimizationIgnored(
             runCatching { getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName) }
@@ -418,31 +423,17 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    /** The GNSS node only runs while someone holds a lease; the position pages hold one while they are visible. */
     private fun startPositionUpdates() {
-        if (!hasLocationPermission() || positionUpdatesRegistered) return
-        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
-            try {
-                locationManager.getLastKnownLocation(provider)?.let(::publishPosition)
-                if (locationManager.isProviderEnabled(provider)) {
-                    locationManager.requestLocationUpdates(provider, 500L, 0f, positionListener, Looper.getMainLooper())
-                    positionUpdatesRegistered = true
-                }
-            } catch (e: SecurityException) {
-                messages.show("Location unavailable: ${e.message}")
-            } catch (e: IllegalArgumentException) {
-                messages.show("Location unavailable: ${e.message}")
-            }
-        }
-        if (!positionUpdatesRegistered) messages.show("Location provider disabled; position marker unavailable")
+        if (!hasLocationPermission() || positionLease != null) return
+        if (!LocationManagerCompat.isLocationEnabled(locationManager)) messages.show("Location is switched off; position marker unavailable")
+        positionLease = app.gnss.acquire(POSITION_INTERVAL_MS)
     }
 
     private fun stopPositionUpdates() {
-        if (!positionUpdatesRegistered) return
-        runCatching { locationManager.removeUpdates(positionListener) }
-        positionUpdatesRegistered = false
+        positionLease?.close()
+        positionLease = null
     }
-
-    private fun publishPosition(location: Location) = app.devicePosition.update(DevicePosition.from(location))
 
     private fun startShakeDetection() {
         val sensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)

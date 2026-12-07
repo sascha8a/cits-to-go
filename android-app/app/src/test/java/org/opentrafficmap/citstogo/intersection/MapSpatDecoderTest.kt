@@ -88,10 +88,10 @@ class MapSpatDecoderTest {
         val store = IntersectionStateStore()
 
         store.accept(frames[23], 1_000L)
-        assertEquals(18_885, store.closest(null)?.spat?.timestampMs)
+        assertEquals(18_885, store.closest()?.spat?.timestampMs)
 
         store.accept(frames[45], 2_000L)
-        val retained = requireNotNull(store.closest(null)?.spat)
+        val retained = requireNotNull(store.closest()?.spat)
         assertEquals(18_885, retained.timestampMs)
         assertEquals(1_000L, retained.receivedAtMs)
     }
@@ -248,14 +248,14 @@ class MapSpatDecoderTest {
         val store = IntersectionStateStore()
 
         store.accept(frames[24], 1_000)
-        val firstHalf = requireNotNull(store.closest(null)?.map)
+        val firstHalf = requireNotNull(store.closest()?.map)
         assertEquals(IntersectionKey(43, 4003), firstHalf.key)
         assertEquals("Wien_04003_V011a", firstHalf.name)
         assertEquals(24, firstHalf.lanes.size)
         assertEquals(12, firstHalf.lanes.count { it.connections.isNotEmpty() })
 
         store.accept(frames[25], 1_001)
-        val merged = requireNotNull(store.closest(null)?.map)
+        val merged = requireNotNull(store.closest()?.map)
         assertEquals(IntersectionKey(43, 4003), merged.key)
         assertEquals(48, merged.lanes.size)
         assertEquals(30, merged.lanes.count { it.connections.isNotEmpty() })
@@ -263,7 +263,7 @@ class MapSpatDecoderTest {
         assertTrue(merged.lanes.any { it.id == 58 })
 
         store.accept(frames[117], 1_002)
-        val refreshed = requireNotNull(store.closest(null)?.map)
+        val refreshed = requireNotNull(store.closest()?.map)
         assertEquals(48, refreshed.lanes.size)
         assertEquals(30, refreshed.lanes.count { it.connections.isNotEmpty() })
     }
@@ -339,7 +339,17 @@ class MapSpatDecoderTest {
         assertEquals(Float2(150f, 100f), connector.end)
     }
 
-    private fun syntheticTwoLaneMapem(): ItsPacket {
+    @Test
+    fun decodesTheAllowedManeuversOfAConnection() {
+        // Bit 0 of the string (straight) is the first one sent; 0x500 sets bits 1 (left) and 3 (U-turn).
+        val map = MapSpatDecoder.decodeMap(syntheticTwoLaneMapem(maneuverBits = 0x500), 1_000L).single()
+
+        val connection = map.lanes.first { it.id == 1 }.connections.single()
+        assertEquals(Maneuver.LEFT or Maneuver.U_TURN, connection.maneuvers)
+        assertEquals(7, connection.connectionId)
+    }
+
+    private fun syntheticTwoLaneMapem(maneuverBits: Int? = null): ItsPacket {
         val writer = TestBitWriter()
         // MapData optionality.
         writer.bit(false) // extension
@@ -372,7 +382,7 @@ class MapSpatDecoderTest {
         writer.constrained(0, -1_800_000_000, 1_800_000_001) // longitude
         writer.constrained(2, 1, 255) // two lanes
 
-        vehicleLane(writer, laneId = 1, ingress = true, egress = false, nodes = listOf(0 to 0, 100 to 0, 0 to 100), connectsTo = listOf(2 to 7))
+        vehicleLane(writer, laneId = 1, ingress = true, egress = false, nodes = listOf(0 to 0, 100 to 0, 0 to 100), connectsTo = listOf(2 to 7), maneuverBits = maneuverBits)
         vehicleLane(writer, laneId = 2, ingress = false, egress = true, nodes = listOf(150 to 100, 0 to 100), connectsTo = emptyList())
 
         return ItsPacket(
@@ -394,6 +404,7 @@ class MapSpatDecoderTest {
         egress: Boolean,
         nodes: List<Pair<Int, Int>>,
         connectsTo: List<Pair<Int, Int>>,
+        maneuverBits: Int? = null,
     ) {
         // GenericLane optionality.
         writer.bit(false) // extension
@@ -435,8 +446,9 @@ class MapSpatDecoderTest {
                 writer.bit(false) // signalGroup absent
                 writer.bit(false) // userClass absent
                 writer.bit(true) // connectionId present
-                writer.bit(false) // maneuver absent
+                writer.bit(maneuverBits != null) // maneuver
                 writer.constrained(targetLane, 0, 255)
+                if (maneuverBits != null) writer.bits(maneuverBits.toLong(), 12)
                 writer.constrained(connectionId, 0, 255)
             }
         }
@@ -449,7 +461,7 @@ class MapSpatDecoderTest {
         store.accept(frames[24], 1_000)
         store.accept(frames[25], 1_001)
         store.accept(frames[117], 1_002)
-        val map = requireNotNull(store.closest(null)?.map)
+        val map = requireNotNull(store.closest()?.map)
         assertEquals(IntersectionKey(43, 4003), map.key)
 
         val lanesById = map.lanes.associateBy { it.id }

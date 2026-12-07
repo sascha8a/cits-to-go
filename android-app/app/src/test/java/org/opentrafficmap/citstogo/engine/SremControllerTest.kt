@@ -55,6 +55,16 @@ class SremControllerTest {
         assertNull(tracker.state.value.requestId)
     }
 
+    @Test fun aRequestIsBlockedWithoutATransmittablePosition() {
+        val tracker = SremController(
+            connected = { true }, hasTxApproval = { true }, stationId = { 123 },
+            encode = { error("must not encode") }, transmit = { _, _ -> error("must not queue") },
+            lastError = { "" }, publishStatus = {}, reportError = {}, nowMs = { 1_000 }, hasPosition = { false },
+        )
+        tracker.send(command)
+        assertEquals(SremPhase.Failed, tracker.state.value.phase)
+    }
+
     private fun controller() = SremController(
         connected = { true }, hasTxApproval = { true }, stationId = { 123 },
         encode = { byteArrayOf(1) }, transmit = { _, _ -> true },

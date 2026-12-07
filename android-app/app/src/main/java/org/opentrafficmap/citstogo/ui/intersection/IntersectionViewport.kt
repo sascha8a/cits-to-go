@@ -10,13 +10,13 @@ import org.opentrafficmap.citstogo.intersection.MapIntersection
 import org.opentrafficmap.citstogo.intersection.MapLane
 import org.opentrafficmap.citstogo.intersection.cubicBezierPolyline
 import org.opentrafficmap.citstogo.intersection.distanceToPolyline
-import org.opentrafficmap.citstogo.intersection.laneConnector
 import org.opentrafficmap.citstogo.intersection.movementByLanePair
 import org.opentrafficmap.citstogo.intersection.nearestConnectionTarget
 import org.opentrafficmap.citstogo.intersection.nextSremSelection
 import org.opentrafficmap.citstogo.intersection.positionInIntersectionCm
 import org.opentrafficmap.citstogo.intersection.roadConnectionControlPoints
 import org.opentrafficmap.citstogo.srem.SremProfile
+import org.opentrafficmap.citstogo.intersection.intersectionScene
 import org.opentrafficmap.citstogo.ui.DevicePosition
 
 internal fun clampIntersectionPan(pan: Offset, zoom: Float, width: Float, height: Float): Offset {
@@ -82,20 +82,13 @@ internal class IntersectionGeometry(private val map: MapIntersection) {
         )
     }
 
-    val connectors: List<IntersectionConnector> = buildList {
-        val lanes = map.lanes.associateBy { it.id }
-        val seen = mutableSetOf<Pair<Int, Int>>()
-        for (lane in map.lanes) {
-            for (connection in lane.connections) {
-                if (connection.remoteIntersection != null) continue
-                val target = lanes[connection.laneId] ?: continue
-                if (lane.nodes.size < 2 || target.nodes.size < 2) continue
-                if (!seen.add(lanePairKey(lane.id, target.id))) continue
-                val shape = laneConnector(lane, target) ?: continue
-                add(IntersectionConnector(lane, target, connection, shape))
-            }
-        }
-    }
+    private val scene = intersectionScene(map)
+
+    /** Drawable lanes, bottom to top. */
+    val lanes: List<MapLane> = scene.lanes
+
+    val connectors: List<IntersectionConnector> =
+        scene.connectors.map { IntersectionConnector(it.lane, it.target, it.connection, it.shape) }
 
     fun project(width: Float, height: Float, zoom: Float, pan: Offset, paddingPx: Float): IntersectionProjection? {
         val bounds = bounds ?: return null

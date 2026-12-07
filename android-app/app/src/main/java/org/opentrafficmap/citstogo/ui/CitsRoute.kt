@@ -24,6 +24,8 @@ import org.opentrafficmap.citstogo.ui.about.AboutPage
 import org.opentrafficmap.citstogo.ui.cam.CamBroadcastPage
 import org.opentrafficmap.citstogo.ui.cam.CamViewModel
 import org.opentrafficmap.citstogo.ui.debug.DebugPage
+import org.opentrafficmap.citstogo.ui.driver.DriverViewModel
+import org.opentrafficmap.citstogo.ui.driver.DriverViewPage
 import org.opentrafficmap.citstogo.ui.flashing.FirmwareViewModel
 import org.opentrafficmap.citstogo.ui.flashing.FlashingPage
 import org.opentrafficmap.citstogo.ui.home.ConnectionViewModel
@@ -72,6 +74,7 @@ internal class CitsScreenModels(
     val cam: CamViewModel,
     val intersection: IntersectionViewModel,
     val map: MapViewModel,
+    val driver: DriverViewModel,
     val settings: SettingsViewModel,
     val enrollment: EnrollmentViewModel,
     val firmware: FirmwareViewModel,
@@ -97,7 +100,7 @@ internal fun CitsRoute(models: CitsScreenModels, platform: MainScreenPlatform) {
     LaunchedEffect(page, selectedPage) {
         if (selectedPage != page) navigate(page)
     }
-    val positionPage = page == AppPage.IntersectionView || page == AppPage.Map
+    val positionPage = page == AppPage.IntersectionView || page == AppPage.Map || page == AppPage.DriverView
     LaunchedEffect(positionPage, platform) { platform.positionPageChanged(positionPage) }
     LaunchedEffect(chrome.approvalPrompt) {
         if (chrome.approvalPrompt == TxApprovalPromptState.Granting) {
@@ -131,7 +134,6 @@ internal fun CitsRoute(models: CitsScreenModels, platform: MainScreenPlatform) {
             when (page) {
                 AppPage.Home -> HomeRoute(models.connection, platform, ::navigate)
                 AppPage.DiscoveredStations -> StationsRoute(models.stations, modifier) { station ->
-                    if (station.roadSideUnit) models.map.setHistoryShown(true)
                     mapFocus = station
                     navigate(AppPage.Map)
                 }
@@ -140,6 +142,7 @@ internal fun CitsRoute(models: CitsScreenModels, platform: MainScreenPlatform) {
                 AppPage.Map -> mapPageState.SaveableStateProvider(AppPage.Map.name) {
                     MapRoute(models.map, chrome, mapFocus, { mapFocus = null }, modifier)
                 }
+                AppPage.DriverView -> DriverRoute(models.driver, chrome, modifier)
                 AppPage.Flashing -> FlashingRoute(models.connection, models.firmware, platform)
                 AppPage.Settings -> SettingsRoute(models.settings, models.connection, models.enrollment, platform)
                 AppPage.Debug -> DebugRoute(models.connection)
@@ -224,13 +227,23 @@ private fun MapRoute(
     val state by model.state.collectAsStateWithLifecycle()
     MapPage(
         state = state,
-        onHistoryShownChange = model::setHistoryShown,
+        onAllRoadSideUnitsShownChange = model::setAllRoadSideUnitsShown,
         focusStation = focus?.let {
             state.stations.firstOrNull { station -> station.macAddress == it.macAddress }
                 ?: state.roadSideUnits.firstOrNull { station -> station.macAddress == it.macAddress }
                 ?: it
         },
         onFocusStationCleared = onFocusCleared,
+        darkTheme = resolveDarkTheme(chrome.themeMode, isSystemInDarkTheme()),
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun DriverRoute(model: DriverViewModel, chrome: AppChromeState, modifier: Modifier) {
+    val state by model.state.collectAsStateWithLifecycle()
+    DriverViewPage(
+        state = state,
         darkTheme = resolveDarkTheme(chrome.themeMode, isSystemInDarkTheme()),
         modifier = modifier,
     )
@@ -276,6 +289,7 @@ private fun SettingsRoute(
             is SettingsAction.SetDebugMenuEnabled -> model.setDebugMenuEnabled(action.enabled)
             is SettingsAction.SetThemeMode -> model.setThemeMode(action.mode)
             is SettingsAction.SetDisplayAlwaysOn -> model.setDisplayAlwaysOn(action.enabled)
+            is SettingsAction.SetSmoothPosition -> model.setSmoothPosition(action.enabled)
             is SettingsAction.SetStationDiscoveryNotification -> model.setStationDiscoveryNotification(action.enabled)
             is SettingsAction.SetAppUpdateNotification -> model.setAppUpdateNotification(action.enabled)
             is SettingsAction.SetAutoConnect -> model.setAutoConnectOnPlugin(action.enabled)

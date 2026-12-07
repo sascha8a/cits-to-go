@@ -5,6 +5,7 @@ import kotlin.math.roundToInt
 /** How many days back the map shows road side units from history, as the settings store it; 0 shows all. */
 object MapHistoryDays {
     const val ALL = 0
+    const val DEFAULT = 30
     val RANGE = ALL..3_650
 
     fun clamp(days: Int): Int = days.coerceIn(RANGE)

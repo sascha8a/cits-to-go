@@ -18,6 +18,7 @@ data class StationMarker(
     val trailer: Boolean,
     val icon: String,
     val ageMs: Long,
+    /** Not heard within the stale time while receiving. */
     val stale: Boolean,
 )
 
@@ -53,6 +54,8 @@ data class DenmMarker(
     val sinceDetectionMs: Long,
     val sinceReceivedMs: Long,
     val expiresAtMs: Long,
+    /** Not heard within the stale time while receiving. */
+    val stale: Boolean = false,
 )
 
 data class LiveMap(
@@ -62,36 +65,37 @@ data class LiveMap(
 
 /** What the map shows of a [LiveMapSnapshot] at a given time. */
 object LiveMapModel {
+    /** The stale time of the settings: markers not heard for longer turn translucent while receiving. */
     const val DEFAULT_STATION_TIMEOUT_MS = 10_000L
     const val MIN_STATION_TIMEOUT_MS = 5_000L
     const val MAX_STATION_TIMEOUT_MS = 300_000L
 
-    /** A single lost CAM at 1 Hz leaves a gap of 2 s. */
-    const val STALE_AFTER_MS = 3_000L
-
-    /** Road side units do not move, and no specification limits their CAM interval. */
-    const val MIN_ROAD_SIDE_UNIT_TIMEOUT_MS = 30_000L
+    /** Stations disappear after this many stale times. */
+    const val STATION_REMOVAL_FACTOR = 3
+    const val MAX_STATION_RETENTION_MS = MAX_STATION_TIMEOUT_MS * STATION_REMOVAL_FACTOR
 
     // Trailers and special vehicles of the road operator, and road side units: C-Roads infrastructure DENM senders.
     private val INFRASTRUCTURE_STATION_TYPES = setOf(9, 10, 15)
 
+    /** Limits a stale time to the range of the settings. */
+    fun staleAfterMs(stationTimeoutMs: Long): Long = stationTimeoutMs.coerceIn(MIN_STATION_TIMEOUT_MS, MAX_STATION_TIMEOUT_MS)
+
     /**
-     * Stations heard within [stationTimeoutMs], at least [MIN_ROAD_SIDE_UNIT_TIMEOUT_MS] for road side units, and the
-     * DENM events that have not expired at [nowMs]. Ages count from [nowMs] and are never negative, should the clock
-     * jump back.
+     * Stations heard within [STATION_REMOVAL_FACTOR] stale times and the DENM events that have not expired at [nowMs].
+     * While [receiving], what was not heard within [staleAfterMs] is stale; otherwise nothing is. Ages count from
+     * [nowMs] and are never negative, should the clock jump back.
      */
-    fun build(snapshot: LiveMapSnapshot, nowMs: Long, stationTimeoutMs: Long): LiveMap {
-        val timeoutMs = stationTimeoutMs.coerceIn(MIN_STATION_TIMEOUT_MS, MAX_STATION_TIMEOUT_MS)
+    fun build(snapshot: LiveMapSnapshot, nowMs: Long, staleAfterMs: Long, receiving: Boolean): LiveMap {
+        val staleMs = staleAfterMs(staleAfterMs)
         return LiveMap(
-            stations = snapshot.stations.mapNotNull { station(it, nowMs, timeoutMs) },
-            denms = snapshot.denms.filter { it.expiresAtMs > nowMs }.map { denm(it, nowMs) },
+            stations = snapshot.stations.mapNotNull { station(it, nowMs, staleMs, receiving) },
+            denms = snapshot.denms.filter { it.expiresAtMs > nowMs }.map { denm(it, nowMs, staleMs, receiving) },
         )
     }
 
-    private fun station(station: LiveMapStation, nowMs: Long, timeoutMs: Long): StationMarker? {
+    private fun station(station: LiveMapStation, nowMs: Long, staleMs: Long, receiving: Boolean): StationMarker? {
         val ageMs = (nowMs - station.receivedAtMs).coerceAtLeast(0L)
-        val stationTimeoutMs = if (station.roadSideUnit) maxOf(timeoutMs, MIN_ROAD_SIDE_UNIT_TIMEOUT_MS) else timeoutMs
-        if (ageMs > stationTimeoutMs) return null
+        if (ageMs > staleMs * STATION_REMOVAL_FACTOR) return null
         return StationMarker(
             stationId = station.stationId,
             stationType = station.stationType,
@@ -104,11 +108,12 @@ object LiveMapModel {
             trailer = station.trailer,
             icon = StationIconGroup.forStationType(station.stationType).icon,
             ageMs = ageMs,
-            stale = ageMs >= STALE_AFTER_MS,
+            stale = receiving && ageMs > staleMs,
         )
     }
 
-    private fun denm(denm: LiveMapDenm, nowMs: Long): DenmMarker {
+    private fun denm(denm: LiveMapDenm, nowMs: Long, staleMs: Long, receiving: Boolean): DenmMarker {
+        val sinceReceivedMs = (nowMs - denm.receivedAtMs).coerceAtLeast(0L)
         val causeCode = denm.causeCode
         val subCauseCode = denm.subCauseCode
         return DenmMarker(
@@ -132,8 +137,9 @@ object LiveMapModel {
             informationQuality = denm.informationQuality,
             infrastructure = denm.stationType in INFRASTRUCTURE_STATION_TYPES,
             sinceDetectionMs = (nowMs - denm.detectedAtMs).coerceAtLeast(0L),
-            sinceReceivedMs = (nowMs - denm.receivedAtMs).coerceAtLeast(0L),
+            sinceReceivedMs = sinceReceivedMs,
             expiresAtMs = denm.expiresAtMs,
+            stale = receiving && sinceReceivedMs > staleMs,
         )
     }
 

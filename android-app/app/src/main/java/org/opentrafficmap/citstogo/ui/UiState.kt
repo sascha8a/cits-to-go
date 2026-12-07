@@ -1,9 +1,10 @@
 package org.opentrafficmap.citstogo.ui
 
-import android.location.Location
+import android.os.SystemClock
+import org.opentrafficmap.citstogo.gnss.GnssEstimate
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
-import kotlin.math.roundToLong
+import kotlin.math.roundToInt
 import org.opentrafficmap.citstogo.R
 import org.opentrafficmap.citstogo.flashing.FirmwareBoard
 import org.opentrafficmap.citstogo.flashing.FirmwareImage
@@ -58,24 +59,27 @@ data class DevicePosition(
     val hasHeading: Boolean,
     val timeMs: Long,
 ) {
-    /** The heading in degrees while moving; the bearing of a standing phone is noise. */
-    val movingHeadingDeg: Float?
-        get() = if (hasHeading && speedMetersPerSecond != null) heading / 10f else null
-
-    companion object {
-        fun from(location: Location): DevicePosition = DevicePosition(
-            latitudeE7 = (location.latitude * 10_000_000.0).toInt(),
-            longitudeE7 = (location.longitude * 10_000_000.0).toInt(),
-            accuracyM = location.takeIf { it.hasAccuracy() }?.accuracy,
-            speedMetersPerSecond = location.takeIf { it.hasSpeed() && it.speed >= 0.5f }?.speed,
-            heading = location.takeIf { it.hasBearing() }
-                ?.let { (it.bearing.mod(360f) * 10f).roundToLong().toInt().coerceIn(0, 3_600) }
-                ?: 0,
-            hasHeading = location.hasBearing(),
-            timeMs = location.time,
-        )
-    }
+    /** Course over ground in degrees; the node holds it while standing. */
+    val headingDeg: Float?
+        get() = if (hasHeading) heading / 10f else null
 }
+
+/**
+ * The node's estimate as the screens use it. [DevicePosition.timeMs] is the fix time on the phone's clock, so that
+ * age checks against it work even when that clock disagrees with the satellites.
+ */
+internal fun GnssEstimate.toDevicePosition(
+    nowElapsedNanos: Long = SystemClock.elapsedRealtimeNanos(),
+    nowMs: Long = System.currentTimeMillis(),
+) = DevicePosition(
+    latitudeE7 = latitudeE7,
+    longitudeE7 = longitudeE7,
+    accuracyM = horizontal68M.toFloat(),
+    speedMetersPerSecond = speedMps?.toFloat()?.takeIf { it >= 0.5f },
+    heading = headingDeg?.let { (it * 10).roundToInt() } ?: 0,
+    hasHeading = headingDeg != null,
+    timeMs = nowMs - ageMs(nowElapsedNanos),
+)
 
 enum class TxApprovalPromptState {
     Hidden,
@@ -89,6 +93,7 @@ enum class AppPage(val title: String) {
     CamBroadcast("CAM Broadcast"),
     IntersectionView("Intersection View"),
     Map("Map"),
+    DriverView("Driver View"),
     Flashing("Flashing"),
     Settings("Settings"),
     Debug("Debug"),

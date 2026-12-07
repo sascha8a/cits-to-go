@@ -11,18 +11,23 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.location.Location
+import android.view.Gravity
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -38,6 +43,7 @@ import org.maplibre.android.location.LocationComponent
 import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.LocationComponentOptions
 import org.maplibre.android.location.OnCameraTrackingChangedListener
+import org.maplibre.android.location.OnLocationCameraTransitionListener
 import org.maplibre.android.location.OnLocationStaleListener
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
@@ -50,6 +56,13 @@ import org.maplibre.android.style.expressions.Expression.interpolate
 import org.maplibre.android.style.expressions.Expression.linear
 import org.maplibre.android.style.expressions.Expression.stop
 import org.maplibre.android.style.expressions.Expression.zoom
+import org.maplibre.android.style.layers.FillExtrusionLayer
+import org.maplibre.android.style.layers.PropertyFactory.visibility
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.SymbolLayer
+import org.opentrafficmap.citstogo.livemap.DriverIntersection
+import org.opentrafficmap.citstogo.livemap.DriverMapFeatures
+import org.opentrafficmap.citstogo.livemap.DriverMapLayers
 import org.opentrafficmap.citstogo.livemap.LiveMapFeatures
 import org.opentrafficmap.citstogo.livemap.LiveMapLayers
 import org.opentrafficmap.citstogo.livemap.MapPresentation
@@ -66,6 +79,13 @@ private const val FOLLOW_ZOOM = 16.0
 private const val FOLLOW_MIN_ZOOM = 12.0
 private const val FOLLOW_TRANSITION_MS = 750L
 private const val FOCUS_ZOOM = 17.0
+// Driver View: close and tilted like a navigation map, turning with the course.
+private const val DRIVER_ZOOM = 17.5
+private const val DRIVER_MIN_ZOOM = 16.0
+private const val DRIVER_TILT = 55.0
+private const val DRIVER_POSITION_FROM_TOP = 0.75
+private val COMPASS_MARGIN = 8.dp
+private const val MAX_STYLE_ZOOM = 24f
 // The 48 dp profile icon shrinks to about a 29 dp station marker, and further when zoomed out.
 private const val OWN_VEHICLE_MAX_SCALE = 0.6f
 private const val OWN_VEHICLE_MIN_SCALE = 0.4f
@@ -96,7 +116,12 @@ internal fun MapLibreSurface(
     onFocusShown: (String) -> Unit,
     onStatusChange: (MapSurfaceStatus) -> Unit,
     modifier: Modifier = Modifier,
+    /** Non-null in the Driver View: draws these intersections and follows the position tilted, heading up. */
+    driverIntersections: List<DriverIntersection>? = null,
+    /** Height of what covers the bottom of the Driver View map; its compass sits above it. */
+    driverBottomOverlayPx: Int = 0,
 ) {
+    val driverMode = driverIntersections != null
     val context = LocalContext.current
     val currentContext by rememberUpdatedState(context)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -108,6 +133,8 @@ internal fun MapLibreSurface(
     val locationShown = style != null && positionStyle === style
     var ownPositionStale by remember { mutableStateOf(false) }
     var lastOwnHeading by remember { mutableStateOf<Float?>(null) }
+    var mapHeightPx by remember { mutableIntStateOf(0) }
+    val compassMarginPx = with(LocalDensity.current) { COMPASS_MARGIN.roundToPx() }
     val latestFollowChange by rememberUpdatedState(onFollowChange)
     val latestMarkerTap by rememberUpdatedState(onMarkerTap)
     val latestFocus by rememberUpdatedState(focus)
@@ -144,6 +171,10 @@ internal fun MapLibreSurface(
             map?.style?.takeIf { it.isFullyLoaded && it !== style }?.let { loaded ->
                 MapIcons.addTo(loaded, currentContext)
                 LiveMapLayers.addTo(loaded)
+                if (driverMode) {
+                    declutter(loaded)
+                    DriverMapLayers.addTo(loaded)
+                }
                 styleFailed = false
                 style = loaded
             }
@@ -210,6 +241,14 @@ internal fun MapLibreSurface(
         }
         if (style === target) LiveMapLayers.update(target, features)
     }
+    LaunchedEffect(style, driverIntersections) {
+        val target = style ?: return@LaunchedEffect
+        val intersections = driverIntersections ?: return@LaunchedEffect
+        val features = withContext(Dispatchers.Default) {
+            DriverMapFeatures.build(intersections) { ContextCompat.getColor(currentContext, it) }
+        }
+        if (style === target) DriverMapLayers.update(target, features)
+    }
     LaunchedEffect(styleFailed, locationShown) { onStatusChange(MapSurfaceStatus(styleFailed, locationShown)) }
 
     // MapLibre treats every forced location as a fresh fix, so only re-send on a real change.
@@ -225,6 +264,7 @@ internal fun MapLibreSurface(
             trackingListener,
             staleListener,
             ownVehicleProfile,
+            driverMode,
         )
         if (shown) positionStyle = loadedStyle
     }
@@ -234,16 +274,25 @@ internal fun MapLibreSurface(
         val loadedMap = map ?: return@LaunchedEffect
         val loadedStyle = style ?: return@LaunchedEffect
         if (!locationShown) return@LaunchedEffect
-        currentPosition?.movingHeadingDeg?.let { lastOwnHeading = it }
+        currentPosition?.headingDeg?.let { lastOwnHeading = it }
+        // The arrow has no stale variant of its own; the grey dot takes its place.
+        if (driverMode) loadedMap.locationComponent.showDriverArrow(!ownPositionStale && currentPosition?.headingDeg != null)
         // Only behind the vehicle icon and along a heading; the grey dot of a stale position has none.
         val trailerHeading = lastOwnHeading
             ?.takeIf { ownVehicleProfile != null && ownTrailer && !ownPositionStale }
         LiveMapLayers.updateOwnTrailer(loadedStyle, trailerHeading, loadedMap.ownVehicleScale())
     }
 
-    LaunchedEffect(style, locationShown, follow) {
+    LaunchedEffect(style, locationShown, follow, mapHeightPx) {
         val loadedMap = map ?: return@LaunchedEffect
-        if (locationShown) loadedMap.follow(follow)
+        if (locationShown) loadedMap.follow(follow, driverMode, mapHeightPx)
+    }
+
+    LaunchedEffect(map, driverBottomOverlayPx) {
+        val settings = map?.uiSettings ?: return@LaunchedEffect
+        if (!driverMode) return@LaunchedEffect
+        settings.compassGravity = Gravity.BOTTOM or Gravity.START
+        settings.setCompassMargins(compassMarginPx, 0, 0, driverBottomOverlayPx + compassMarginPx)
     }
 
     // Once per station: its row keeps updating while the card is open.
@@ -251,7 +300,7 @@ internal fun MapLibreSurface(
         val loadedMap = map ?: return@LaunchedEffect
         val pin = latestFocus?.target ?: return@LaunchedEffect
         latestFollowChange(false)
-        if (locationShown) loadedMap.follow(false)
+        if (locationShown) loadedMap.follow(false, driverMode, mapHeightPx)
         onFocusShown(pin.macAddress)
         loadedMap.animateCamera(
             CameraUpdateFactory.newLatLngZoom(LatLng(pin.latitude, pin.longitude), FOCUS_ZOOM),
@@ -259,7 +308,21 @@ internal fun MapLibreSurface(
         )
     }
 
-    AndroidView(factory = { mapView }, modifier = modifier)
+    AndroidView(factory = { mapView }, modifier = modifier.onSizeChanged { mapHeightPx = it.height })
+}
+
+/**
+ * Removes what hides the road at a tilted, close view: 3D buildings (their flat footprints stay) and the icons of
+ * shops, restaurants and other points of interest. Layer names as in the OpenFreeMap styles.
+ */
+private fun declutter(style: Style) {
+    for (layer in style.layers) {
+        if (layer is FillExtrusionLayer || layer is SymbolLayer && layer.sourceLayer == "poi") {
+            layer.setProperties(visibility(Property.NONE))
+        } else if (layer.id == "building") {
+            layer.maxZoom = MAX_STYLE_ZOOM
+        }
+    }
 }
 
 /** Forwards the activity lifecycle to [mapView] and destroys it when it leaves the composition. */
@@ -320,6 +383,7 @@ private fun LocationComponent.showPosition(
     trackingListener: OnCameraTrackingChangedListener,
     staleListener: OnLocationStaleListener,
     vehicleProfile: SremProfile?,
+    driver: Boolean,
 ): Boolean {
     val permitted = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         .any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
@@ -329,24 +393,39 @@ private fun LocationComponent.showPosition(
         activateLocationComponent(
             LocationComponentActivationOptions.builder(context, style)
                 .useDefaultLocationEngine(false)
-                .locationComponentOptions(ownPositionOptions(context, vehicleProfile))
+                .locationComponentOptions(ownPositionOptions(context, vehicleProfile, driver))
                 .build(),
         )
         addOnCameraTrackingChangedListener(trackingListener)
         addOnLocationStaleListener(staleListener)
     }
     if (!isLocationComponentEnabled) isLocationComponentEnabled = true
-    val options = ownPositionOptions(context, vehicleProfile)
-    if (locationComponentOptions.foregroundDrawable() != options.foregroundDrawable()) applyStyle(options)
+    val options = ownPositionOptions(context, vehicleProfile, driver)
+    if (locationComponentOptions.foregroundDrawable() != options.foregroundDrawable() ||
+        locationComponentOptions.gpsDrawable() != options.gpsDrawable()
+    ) {
+        applyStyle(options)
+    }
     // The vehicle icon stays upright like the station icons; the moving arrow is for the plain dot only.
-    val mode = if (vehicleProfile == null && position.movingHeadingDeg != null) RenderMode.GPS else RenderMode.NORMAL
-    if (renderMode != mode) renderMode = mode
+    if (driver) {
+        showDriverArrow(position.headingDeg != null)
+    } else {
+        val mode = if (vehicleProfile == null && position.headingDeg != null) RenderMode.GPS else RenderMode.NORMAL
+        if (renderMode != mode) renderMode = mode
+    }
     forceLocationUpdate(position.toLocation())
     return true
 }
 
-private fun ownPositionOptions(context: Context, vehicleProfile: SremProfile?): LocationComponentOptions {
+/** The arrow while there is a direction to point in, else the plain dot. */
+private fun LocationComponent.showDriverArrow(shown: Boolean) {
+    val mode = if (shown) RenderMode.GPS else RenderMode.NORMAL
+    if (renderMode != mode) renderMode = mode
+}
+
+private fun ownPositionOptions(context: Context, vehicleProfile: SremProfile?, driver: Boolean): LocationComponentOptions {
     val builder = LocationComponentOptions.builder(context)
+    if (driver) return builder.gpsDrawable(R.drawable.ic_driver_arrow).minZoomIconScale(1f).build()
     vehicleProfile?.iconRes()?.let { icon ->
         builder
             .foregroundDrawable(icon)
@@ -365,16 +444,37 @@ private fun MapLibreMap.ownVehicleScale(): Expression = interpolate(
     stop(maxZoomLevel, OWN_VEHICLE_MAX_SCALE),
 )
 
-/** Tracks the own position, zooming in from an overview; a pan on the map ends the tracking. */
-private fun MapLibreMap.follow(enabled: Boolean) {
+/**
+ * Tracks the own position, zooming in from an overview; a pan on the map ends the tracking. The Driver View keeps the
+ * position low on the screen, so that most of the map shows the road ahead.
+ */
+private fun MapLibreMap.follow(enabled: Boolean, driver: Boolean, mapHeightPx: Int) {
     val component = locationComponent
     if (!enabled) {
         if (component.cameraMode != CameraMode.NONE) component.cameraMode = CameraMode.NONE
         return
     }
-    if (component.cameraMode == CameraMode.TRACKING) return
-    val zoom = FOLLOW_ZOOM.takeIf { cameraPosition.zoom < FOLLOW_MIN_ZOOM }
-    component.setCameraMode(CameraMode.TRACKING, FOLLOW_TRANSITION_MS, zoom, null, null, null)
+    val mode = if (driver) CameraMode.TRACKING_GPS else CameraMode.TRACKING
+    if (!driver) {
+        if (component.cameraMode == mode) return
+        val zoom = FOLLOW_ZOOM.takeIf { cameraPosition.zoom < FOLLOW_MIN_ZOOM }
+        component.setCameraMode(mode, FOLLOW_TRANSITION_MS, zoom, null, null, null)
+        return
+    }
+    // The camera centres the position in the area below the top padding.
+    val padding = doubleArrayOf(0.0, mapHeightPx * (2 * DRIVER_POSITION_FROM_TOP - 1), 0.0, 0.0)
+    if (component.cameraMode == mode) {
+        component.paddingWhileTracking(padding)
+        return
+    }
+    val zoom = DRIVER_ZOOM.takeIf { cameraPosition.zoom < DRIVER_MIN_ZOOM }
+    // MapLibre ignores padding changes while the transition into tracking runs.
+    val applyPadding = object : OnLocationCameraTransitionListener {
+        override fun onLocationCameraTransitionFinished(cameraMode: Int) = component.paddingWhileTracking(padding)
+
+        override fun onLocationCameraTransitionCanceled(cameraMode: Int) = Unit
+    }
+    component.setCameraMode(mode, FOLLOW_TRANSITION_MS, zoom, null, DRIVER_TILT, applyPadding)
 }
 
 private fun DevicePosition.toLocation(): Location = Location("cits-to-go").apply {
@@ -383,7 +483,7 @@ private fun DevicePosition.toLocation(): Location = Location("cits-to-go").apply
     time = timeMs
     accuracyM?.let { accuracy = it }
     speedMetersPerSecond?.let { speed = it }
-    movingHeadingDeg?.let { bearing = it }
+    headingDeg?.let { bearing = it }
 }
 
 private fun SavedCamera.toCameraPosition(): CameraPosition = CameraPosition.Builder()

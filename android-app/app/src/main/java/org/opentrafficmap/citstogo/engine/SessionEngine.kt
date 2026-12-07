@@ -17,7 +17,8 @@ import org.opentrafficmap.citstogo.protocol.CitsPacket
 import org.opentrafficmap.citstogo.protocol.CtgFrameEncoder
 import org.opentrafficmap.citstogo.protocol.CtgInboundFrame
 import org.opentrafficmap.citstogo.protocol.FirmwareStatistics
-import org.opentrafficmap.citstogo.service.AndroidCamLocation
+import org.opentrafficmap.citstogo.gnss.PositionFeed
+import org.opentrafficmap.citstogo.gnss.transmittable
 import org.opentrafficmap.citstogo.service.ForegroundResources
 import org.opentrafficmap.citstogo.transport.AndroidSessionTransports
 import org.opentrafficmap.citstogo.transport.ConnectionMode
@@ -35,7 +36,7 @@ internal class SessionEngine(
     private val resources: ForegroundResources,
     private val transports: AndroidSessionTransports,
     private val documents: AndroidPcapDocuments,
-    camLocation: AndroidCamLocation,
+    private val positions: PositionFeed,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var latestStartId = 0
@@ -72,7 +73,7 @@ internal class SessionEngine(
     private val usbLogger = java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.USB")
 
     private val logger = java.util.logging.Logger.getLogger("org.opentrafficmap.citstogo.Bridge")
-    private val cam: CamController = CamController(camLocation, handler, settings,
+    private val cam: CamController = CamController(positions, handler, settings,
         connected = { sources.state.value.connected }, hasTxApproval = ::hasTxApproval,
         updateForeground = { reconcileHost() }, transmit = { queueTransmit(it, TxKind.Cam) },
         publishStatus = ::publishStatus, reportError = ::reportError)
@@ -103,6 +104,7 @@ internal class SessionEngine(
         stationId = { cam.identity.stationId }, encode = { ItsG5FrameBuilder.sremFrame(cam.identity, it, cam.sequenceCounters) },
         transmit = { packet, id -> queueTransmit(packet, TxKind.Srem, id) }, lastError = { lastError },
         publishStatus = ::publishStatus, reportError = ::reportError,
+        hasPosition = { positions.state.value.transmittable(SystemClock.elapsedRealtimeNanos()) != null },
     )
     private val pendingTx = mutableMapOf<Long, PendingTx>()
     private val intersectionStore = IntersectionStoreNode()
@@ -915,6 +917,7 @@ internal class SessionEngine(
             publisher = publisher?.probe(),
             tx = txState,
             txQueue = connection?.txQueue(),
+            position = positions.state.value,
         ),
     )
 

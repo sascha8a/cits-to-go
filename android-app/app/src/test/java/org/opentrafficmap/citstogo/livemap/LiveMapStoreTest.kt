@@ -202,9 +202,29 @@ class LiveMapStoreTest {
         val store = LiveMapStore()
         store.accept(car, nowMs)
 
-        assertEquals(1, store.snapshot(nowMs + 300_000).stations.size)
-        assertEquals(0, store.snapshot(nowMs + 300_001).stations.size)
+        assertEquals(1, store.snapshot(nowMs + 900_000).stations.size)
+        assertEquals(0, store.snapshot(nowMs + 900_001).stations.size)
         assertEquals(0, store.snapshot(nowMs).stations.size)
+    }
+
+    @Test
+    fun roadSideUnitsAreHeardUntilTheStoreIsCleared() {
+        val store = LiveMapStore()
+        store.heardRoadSideUnit("02:00:00:00:00:01", nowMs)
+        store.heardRoadSideUnit("02:00:00:00:00:02", nowMs + 1_000)
+        store.heardRoadSideUnit("02:00:00:00:00:01", nowMs + 2_000)
+        store.accept(car, nowMs, "02:00:00:00:00:03")
+
+        assertEquals("02:00:00:00:00:03", store.snapshot(nowMs).stations.single().macAddress)
+        // Heard times outlast the stations of the live map.
+        val snapshot = store.snapshot(nowMs + 3_600_000)
+        assertEquals(
+            mapOf("02:00:00:00:00:02" to nowMs + 1_000, "02:00:00:00:00:01" to nowMs + 2_000),
+            snapshot.roadSideUnitsHeardAtMs,
+        )
+
+        store.clear()
+        assertEquals(emptyMap<String, Long>(), store.snapshot(nowMs).roadSideUnitsHeardAtMs)
     }
 
     @Test

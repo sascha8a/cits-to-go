@@ -13,7 +13,7 @@ interface NodePhase {
 /** What a bounded queue does when it is full. Mirrors the queue contract in ARCHITECTURE.md. */
 enum class OverflowPolicy { DropOldest, DropNewest, Reject, Disconnect, EvictOldest }
 
-enum class PipelineNodeId { Firmware, Source, Graph, Observations, Recorder, Mqtt, Tx }
+enum class PipelineNodeId { Firmware, Source, Graph, Observations, Recorder, Mqtt, Gnss, Tx }
 
 enum class QueueName { FirmwareUsb, FirmwareBle, BleInput, Mailbox, RecorderChannel, MqttIngress, TxChannel }
 
@@ -63,6 +63,17 @@ data class PipelineNodeState(
     val error: String? = null,
     val stages: List<StageMetrics> = emptyList(),
     val messages: List<MessageCount> = emptyList(),
+    val position: PositionDetail? = null,
+)
+
+/** What the GNSS node knows beyond its counters. */
+data class PositionDetail(
+    /** Radius containing the true position with 95 %, null without an estimate. */
+    val accuracy95M: Double? = null,
+    val satellitesUsed: Int? = null,
+    val satellitesVisible: Int? = null,
+    val dualFrequency: Boolean = false,
+    val smoothed: Boolean = true,
 )
 
 /** A currently routed connection between two nodes and the frames that crossed it. */

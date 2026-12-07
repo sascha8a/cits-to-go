@@ -1,11 +1,9 @@
 package org.opentrafficmap.citstogo.cam
 
-import android.location.Location
-import android.os.Build
 import java.security.SecureRandom
+import org.opentrafficmap.citstogo.gnss.GnssEstimate
 import kotlin.math.ceil
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 import org.opentrafficmap.citstogo.protocol.ItsTime
 import org.opentrafficmap.citstogo.protocol.StationType
 import org.opentrafficmap.citstogo.protocol.uper.UperBitWriter
@@ -62,68 +60,30 @@ data class CamPosition(
             positionAccurate = false,
         )
 
-        fun fromLocation(location: Location?): CamPosition {
-            if (location == null) return unavailable()
-            val horizontalCm = if (location.hasAccuracy()) {
-                val measured = ceil(location.accuracy * 100.0).roundToInt().coerceAtLeast(1)
-                if (measured <= 4_093) measured else 4_094
-            } else {
-                4_095
-            }
-            val bearing = if (location.hasBearing()) {
-                ((location.bearing.mod(360f)) * 10f).roundToInt().coerceIn(0, 3_600)
-            } else {
-                3_601
-            }
-            val bearingConfidence = if (
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasBearingAccuracy()
-            ) {
-                val measured = ceil(location.bearingAccuracyDegrees * 10.0).roundToInt().coerceAtLeast(1)
-                if (measured <= 125) measured else 126
-            } else {
-                127
-            }
-            val speed = if (location.hasSpeed()) {
-                (location.speed * 100f).roundToInt().coerceIn(0, 16_382)
-            } else {
-                16_383
-            }
-            val speedConfidence = if (
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasSpeedAccuracy()
-            ) {
-                val measured = ceil(location.speedAccuracyMetersPerSecond * 100.0).roundToInt().coerceAtLeast(1)
-                if (measured <= 125) measured else 126
-            } else {
-                127
-            }
-            val altitude = if (location.hasAltitude()) {
-                (location.altitude * 100.0).roundToInt().coerceIn(-100_000, 800_000)
-            } else {
-                800_001
-            }
-            val altitudeConfidence = if (
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasVerticalAccuracy()
-            ) {
-                altitudeConfidence(location.verticalAccuracyMeters)
-            } else {
-                15
-            }
+        /** The ETSI confidence fields are 95 % values; the estimate carries them as such. */
+        fun from(estimate: GnssEstimate): CamPosition {
+            val horizontalCm = confidence(estimate.horizontal95M * 100.0, 4_093)
             return CamPosition(
-                latitude = (location.latitude * 10_000_000.0).roundToInt().coerceIn(-900_000_000, 900_000_000),
-                longitude = (location.longitude * 10_000_000.0).roundToLong()
-                    .coerceIn(-1_800_000_000L, 1_800_000_000L).toInt(),
+                latitude = estimate.latitudeE7,
+                longitude = estimate.longitudeE7,
                 semiMajorConfidenceCm = horizontalCm,
                 semiMinorConfidenceCm = horizontalCm,
-                semiMajorOrientation = if (horizontalCm == 4_095) 3_601 else 0,
-                altitudeCm = altitude,
-                altitudeConfidence = altitudeConfidence,
-                heading = bearing,
-                headingConfidence = bearingConfidence,
-                speedCms = speed,
-                speedConfidence = speedConfidence,
-                positionAccurate = horizontalCm <= 500,
+                semiMajorOrientation = 0,
+                altitudeCm = estimate.altitudeM?.let { (it * 100.0).roundToInt().coerceIn(-100_000, 800_000) } ?: 800_001,
+                altitudeConfidence = estimate.vertical95M?.let { altitudeConfidence(it.toFloat()) } ?: 15,
+                heading = estimate.headingDeg?.let { (it.mod(360.0) * 10.0).roundToInt().coerceIn(0, 3_600) } ?: 3_601,
+                headingConfidence = estimate.heading95Deg?.takeIf { estimate.headingDeg != null }
+                    ?.let { confidence(it * 10.0, 125) } ?: 127,
+                speedCms = estimate.speedMps?.let { (it * 100.0).roundToInt().coerceIn(0, 16_382) } ?: 16_383,
+                speedConfidence = estimate.speed95Mps?.takeIf { estimate.speedMps != null }
+                    ?.let { confidence(it * 100.0, 125) } ?: 127,
+                positionAccurate = estimate.positionAccurate,
             )
         }
+
+        /** Rounded up to at least 1; one more than [largest] means "out of range". */
+        private fun confidence(value: Double, largest: Int): Int =
+            ceil(value).roundToInt().coerceAtLeast(1).let { if (it <= largest) it else largest + 1 }
 
         private fun altitudeConfidence(meters: Float): Int = when {
             meters <= 0.01f -> 0

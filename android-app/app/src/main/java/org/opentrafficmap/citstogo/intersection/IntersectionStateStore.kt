@@ -1,6 +1,5 @@
 package org.opentrafficmap.citstogo.intersection
 
-import android.location.Location
 import org.opentrafficmap.citstogo.protocol.ItsExtractionResult
 import org.opentrafficmap.citstogo.protocol.ItsFrameExtractor
 import org.opentrafficmap.citstogo.protocol.ItsPacket
@@ -63,18 +62,19 @@ class IntersectionStateStore {
             else -> emptyList()
         }
         lastKey = updatedKeys.lastOrNull() ?: lastKey
-        return closest(null)
+        return closest()
     }
 
     fun diagnostics(): IntersectionDiagnostics = diagnostics
 
-    fun closest(location: Location?): IntersectionSnapshot? {
-        val key = location?.let { nearestKey(it) } ?: lastKey ?: maps.keys.lastOrNull() ?: spats.keys.lastOrNull()
+    /** The most recently updated intersection. */
+    fun closest(): IntersectionSnapshot? {
+        val key = lastKey ?: maps.keys.lastOrNull() ?: spats.keys.lastOrNull()
         return key?.let {
             IntersectionSnapshot(
                 map = maps[it],
                 spat = spats[it],
-                source = if (location == null) SelectionSource.LatestObserved else SelectionSource.DeviceLocation,
+                source = SelectionSource.LatestObserved,
                 updatedAtMs = maxOf(maps[it]?.receivedAtMs ?: 0L, spats[it]?.receivedAtMs ?: 0L),
                 firstReceivedAtMs = firstReceivedAtMs[it] ?: maxOf(maps[it]?.receivedAtMs ?: 0L, spats[it]?.receivedAtMs ?: 0L),
             )
@@ -148,11 +148,6 @@ class IntersectionStateStore {
         }
     }
 
-    private fun nearestKey(location: Location): IntersectionKey? {
-        val latitude = (location.latitude * 10_000_000.0).toInt()
-        val longitude = (location.longitude * 10_000_000.0).toInt()
-        return maps.values.minByOrNull { it.distanceTo(latitude, longitude) }?.key
-    }
 
     private fun mergeMap(existing: MapIntersection?, incoming: MapIntersection): MapIntersection {
         if (existing == null || existing.revision != incoming.revision) return incoming

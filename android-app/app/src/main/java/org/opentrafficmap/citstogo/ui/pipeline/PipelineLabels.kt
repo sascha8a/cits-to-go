@@ -13,6 +13,7 @@ import org.opentrafficmap.citstogo.data.QueueName
 import org.opentrafficmap.citstogo.data.ReplayPhase
 import org.opentrafficmap.citstogo.data.StageId
 import org.opentrafficmap.citstogo.data.WriterPhase
+import org.opentrafficmap.citstogo.gnss.GnssFixStatus
 
 @StringRes internal fun PipelineNodeId.titleRes(): Int = when (this) {
     PipelineNodeId.Firmware -> R.string.pipeline_node_firmware
@@ -21,6 +22,7 @@ import org.opentrafficmap.citstogo.data.WriterPhase
     PipelineNodeId.Observations -> R.string.pipeline_node_observations
     PipelineNodeId.Recorder -> R.string.pipeline_node_recorder
     PipelineNodeId.Mqtt -> R.string.pipeline_node_mqtt
+    PipelineNodeId.Gnss -> R.string.pipeline_node_gnss
     PipelineNodeId.Tx -> R.string.pipeline_node_tx
 }
 
@@ -52,6 +54,14 @@ import org.opentrafficmap.citstogo.data.WriterPhase
         ReplayPhase.Playing -> R.string.replay_playing
         ReplayPhase.Complete -> R.string.replay_complete
         ReplayPhase.Failed -> R.string.replay_failed
+    }
+    is GnssFixStatus -> when (this) {
+        GnssFixStatus.Idle -> R.string.pipeline_gnss_idle
+        GnssFixStatus.NoPermission -> R.string.pipeline_gnss_no_permission
+        GnssFixStatus.LocationOff -> R.string.pipeline_gnss_location_off
+        GnssFixStatus.Searching -> R.string.pipeline_gnss_searching
+        GnssFixStatus.Fixed -> R.string.pipeline_gnss_fixed
+        GnssFixStatus.Stale -> R.string.pipeline_gnss_stale
     }
     is CamPhase -> when (this) {
         CamPhase.Disabled -> R.string.pipeline_cam_disabled

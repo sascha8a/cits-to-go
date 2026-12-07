@@ -19,6 +19,8 @@ internal class SremController(
     private val publishStatus: (String) -> Unit,
     private val reportError: (String) -> Unit,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** Whether the GNSS node has a position that may be transmitted right now. */
+    private val hasPosition: () -> Boolean = { true },
 ) {
     private val current = MutableStateFlow(SremState())
     val state = current.asStateFlow()
@@ -148,6 +150,7 @@ internal class SremController(
             heading !in 0..3_600 ||
             profile == null ||
             positionTimeMs !in (nowMs - MAX_LOCATION_AGE_MS)..(nowMs + 1_000L) ||
+            !hasPosition() ||
             packageRequestTimeMs !in (nowMs - 1_000L)..(nowMs + MAX_SREM_ETA_MS + 1_000L)
         ) {
             current.value = SremState(

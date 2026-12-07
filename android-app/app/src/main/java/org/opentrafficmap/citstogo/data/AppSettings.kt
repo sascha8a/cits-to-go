@@ -135,6 +135,11 @@ internal class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("display_always_on", false)
         set(value) { prefs.edit().putBoolean("display_always_on", value).apply() }
 
+    /** Whether the GNSS node filters fixes, or passes them through as the providers report them. */
+    var smoothPosition: Boolean
+        get() = prefs.getBoolean("smooth_position", true)
+        set(value) { prefs.edit().putBoolean("smooth_position", value).apply() }
+
     var intersectionSort: IntersectionSortMode
         get() = IntersectionSortMode.fromPreference(prefs.getString("intersection_sort_mode", null))
         set(value) { prefs.edit().putString("intersection_sort_mode", value.name).apply() }
@@ -146,10 +151,7 @@ internal class AppSettings(private val prefs: SharedPreferences) {
     val mapStationTimeoutSeconds: Int
         get() = MapStationTimeout.clamp(prefs.getInt(MAP_STATION_TIMEOUT, MapStationTimeout.DEFAULT_SECONDS))
     val mapHistoryDays: Int
-        get() = MapHistoryDays.clamp(prefs.getInt(MAP_HISTORY_DAYS, MapHistoryDays.ALL))
-    var mapHistoryShown: Boolean
-        get() = prefs.getBoolean("map_history_shown", false)
-        set(value) { prefs.edit().putBoolean("map_history_shown", value).apply() }
+        get() = MapHistoryDays.clamp(prefs.getInt(MAP_HISTORY_DAYS, MapHistoryDays.DEFAULT))
 
     var autoConnectOnPlugin: Boolean
         get() = prefs.getBoolean("auto_connect_on_plugin", false)

@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.opentrafficmap.citstogo.R
+import org.opentrafficmap.citstogo.livemap.MapHistoryDays
 import org.opentrafficmap.citstogo.livemap.MapPresentation
 import org.opentrafficmap.citstogo.livemap.MarkerDetails
 import org.opentrafficmap.citstogo.livemap.MarkerRef
@@ -61,14 +62,14 @@ import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 @Composable
 internal fun MapPage(
     state: MapUiState,
-    onHistoryShownChange: (Boolean) -> Unit,
+    onAllRoadSideUnitsShownChange: (Boolean) -> Unit,
     focusStation: DiscoveredStation?,
     onFocusStationCleared: () -> Unit,
     darkTheme: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val historyShown = state.historyShown
     val historyDays = state.historyDays
+    val allRoadSideUnitsShown = state.allRoadSideUnitsShown
     val receiving = state.receiving
     val frame = rememberMapPresentation(state)
     val focus = frame.focus(focusStation)
@@ -104,10 +105,14 @@ internal fun MapPage(
             receiving -> "Waiting for CAMs and DENMs…"
             else -> "Start a capture or a PCAP replay on Home to see stations and DENMs."
         }
-        val historyHint = when {
-            !historyShown || frame.roadSideUnits.isNotEmpty() -> null
-            historyDays > 0 -> pluralStringResource(R.plurals.map_history_none_within_days, historyDays, historyDays)
-            else -> stringResource(R.string.map_history_none)
+        // Only where the button would show more: road side units heard before the last days.
+        val historyHint = if (
+            !allRoadSideUnitsShown && historyDays != MapHistoryDays.ALL &&
+            frame.roadSideUnits.isEmpty() && state.roadSideUnits.isNotEmpty()
+        ) {
+            pluralStringResource(R.plurals.map_history_none_within_days, historyDays, historyDays)
+        } else {
+            null
         }
         Column(
             modifier = Modifier
@@ -126,12 +131,19 @@ internal fun MapPage(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            MapToggleButton(
-                active = historyShown,
-                onToggle = { onHistoryShownChange(!historyShown) },
-                icon = Icons.Rounded.History,
-                description = stringResource(if (historyShown) R.string.map_history_hide else R.string.map_history_show),
-            )
+            // With every road side unit shown already, there is nothing to switch.
+            if (historyDays != MapHistoryDays.ALL) {
+                MapToggleButton(
+                    active = allRoadSideUnitsShown,
+                    onToggle = { onAllRoadSideUnitsShownChange(!allRoadSideUnitsShown) },
+                    icon = Icons.Rounded.History,
+                    description = if (allRoadSideUnitsShown) {
+                        pluralStringResource(R.plurals.map_history_show_recent, historyDays, historyDays)
+                    } else {
+                        stringResource(R.string.map_history_show_all)
+                    },
+                )
+            }
             if (surface.locationShown) {
                 MapToggleButton(
                     active = follow,
@@ -159,16 +171,17 @@ private fun rememberMapPresentation(state: MapUiState): MapPresentation {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latest by rememberUpdatedState(state)
     var presentation by remember { mutableStateOf(MapPresentation.Empty) }
-    // History and timeout edits take effect immediately; subsequent ticks update ages and expiry.
-    LaunchedEffect(lifecycle, state.historyShown, state.historyDays, state.stationTimeoutMs) {
+    // Setting, button and receiving changes take effect immediately; subsequent ticks update ages and expiry.
+    LaunchedEffect(lifecycle, state.allRoadSideUnitsShown, state.historyDays, state.staleAfterMs, state.receiving) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 val input = latest
                 val nowMs = System.currentTimeMillis()
                 presentation = withContext(Dispatchers.Default) {
                     MapPresentation.build(
-                        input.snapshot, input.roadSideUnits, input.stationTimeoutMs,
-                        input.historyShown, input.historyDays, nowMs,
+                        input.snapshot, input.roadSideUnits, input.staleAfterMs,
+                        if (input.allRoadSideUnitsShown) MapHistoryDays.ALL else input.historyDays,
+                        input.receiving, nowMs,
                     )
                 }
                 delay(1_000L)

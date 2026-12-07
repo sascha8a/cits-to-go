@@ -96,6 +96,12 @@
     <color name="lane_other">#94A3B8</color>
 
     <!-- Movement Phases -->
+    <!-- Driver View signal cards: the same in both themes, all readable under white text. -->
+    <color name="driver_card_red">#B91C1C</color>
+    <color name="driver_card_green">#15803D</color>
+    <color name="driver_card_amber">#B45309</color>
+    <color name="driver_card_inactive">#374151</color>
+    <color name="driver_card_text">#FFFFFF</color>
     <color name="phase_stop">#DC2626</color>
     <color name="phase_caution">#D97706</color>
     <color name="phase_allowed">#16A34A</color>

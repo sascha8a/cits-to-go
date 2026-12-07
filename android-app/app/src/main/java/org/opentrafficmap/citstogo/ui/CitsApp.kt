@@ -54,15 +54,16 @@ internal fun CitsApp(
         AppPage.entries.filter { it.visible(chrome.txApproved, chrome.debugMenuEnabled) }
     }
     val promptActive = chrome.approvalPrompt != TxApprovalPromptState.Hidden
+    val mapPage = page == AppPage.Map || page == AppPage.DriverView
     val fullHeight = page == AppPage.IntersectionView || page == AppPage.DiscoveredStations ||
-        page == AppPage.Logs || page == AppPage.Map
-    val edgeToEdgeMap = page == AppPage.Map && !promptActive
+        page == AppPage.Logs || mapPage
+    val edgeToEdgeMap = mapPage && !promptActive
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
             ModalNavigationDrawer(
                 drawerState = drawer,
                 // Map gestures belong to the map while the drawer is closed.
-                gesturesEnabled = promptActive || page != AppPage.Map || drawer.isOpen,
+                gesturesEnabled = promptActive || !mapPage || drawer.isOpen,
                 drawerContent = {
                     ModalDrawerSheet(
                         // Lets an open drawer consume Back before the page handlers in CitsRoute.
@@ -150,5 +151,6 @@ internal fun CitsApp(
 private fun pageTitle(page: AppPage): String = when (page) {
     AppPage.Logs -> stringResource(R.string.logs_title)
     AppPage.PacketFlow -> stringResource(R.string.page_packet_flow)
+    AppPage.DriverView -> stringResource(R.string.driver_title)
     else -> page.title
 }

@@ -107,6 +107,15 @@ internal fun MapIntersection.positionInIntersectionCm(latitudeE7: Int, longitude
     return Float2((longitudeE7 - longitude) * longitudeScaleCm, (latitudeE7 - latitude) * latitudeScaleCm)
 }
 
+/** Inverse of [positionInIntersectionCm]: latitude and longitude in degrees for a local point in cm. */
+internal fun MapIntersection.latLonOfIntersectionCm(point: Float2): Pair<Double, Double> {
+    val latitudeScaleCm = 1.1132
+    val longitudeScaleCm = latitudeScaleCm * kotlin.math.cos(Math.toRadians(latitude / 10_000_000.0))
+    val latE7 = latitude + point.y / latitudeScaleCm
+    val lonE7 = longitude + point.x / longitudeScaleCm
+    return latE7 / 10_000_000.0 to lonE7 / 10_000_000.0
+}
+
 private fun distanceToSegment(point: Float2, start: Float2, end: Float2): Double {
     val dx = (end.x - start.x).toDouble()
     val dy = (end.y - start.y).toDouble()

@@ -1,6 +1,7 @@
 package org.opentrafficmap.citstogo.engine
 
 import org.opentrafficmap.citstogo.data.StationSnapshot
+import org.opentrafficmap.citstogo.station.DiscoveredStation
 import org.opentrafficmap.citstogo.station.StationDiscoveryStore
 import org.opentrafficmap.citstogo.livemap.LiveMapStore
 import org.opentrafficmap.citstogo.intersection.IntersectionStateStore
@@ -20,9 +21,14 @@ internal class StationStoreNode(private val store: StationDiscoveryStore = Stati
 
 internal class MapStoreNode(private val store: LiveMapStore = LiveMapStore()) {
     fun accept(observation: DecodedObservation) {
-        val packet = observation.its ?: return
         val received = observation.frame.observedAtMs
-        store.accept(packet, received, observation.frame.packet.wallClockMs ?: received)
+        // The station table keys a forwarded packet's position and type by its originator, so the map does too.
+        val address = observation.station.forwardedFrom ?: observation.mac
+        if (address != null && observation.station.stationType == DiscoveredStation.ROAD_SIDE_UNIT_STATION_TYPE) {
+            store.heardRoadSideUnit(address, received)
+        }
+        val packet = observation.its ?: return
+        store.accept(packet, received, observation.frame.packet.wallClockMs ?: received, address)
     }
     fun snapshot(nowMs: Long) = store.snapshot(nowMs)
     fun clear() = store.clear()

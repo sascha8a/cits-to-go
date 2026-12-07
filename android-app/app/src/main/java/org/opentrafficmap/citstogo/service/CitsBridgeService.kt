@@ -38,7 +38,7 @@ class CitsBridgeService : Service() {
             if (stopping) return@launch
             val engine = SessionEngine(
                 handler, app.sessions, app.settings, app.stationHistory, ForegroundResources(this),
-                AndroidSessionTransports(app, app.usbPermissions), AndroidPcapDocuments(app.contentResolver), AndroidCamLocation(app),
+                AndroidSessionTransports(app, app.usbPermissions), AndroidPcapDocuments(app.contentResolver), app.gnss,
             )
             try {
                 val history = withContext(Dispatchers.IO) {

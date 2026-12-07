@@ -23,7 +23,6 @@ internal data class UiPreferences(
     val maxQueueAgeSeconds: String,
     val intersectionSort: IntersectionSortMode,
     val mapStationTimeoutSeconds: Int,
-    val mapHistoryShown: Boolean,
     val mapHistoryDays: Int,
     val vehicleProfile: SremProfile,
     val vehicleDimensions: Map<SremProfile, VehicleDimensions>,
@@ -38,6 +37,7 @@ internal data class UiPreferences(
     val autoRecordFolderUri: String?,
     val retryIntervalSeconds: Int,
     val giveUpSeconds: Int,
+    val smoothPosition: Boolean = true,
 ) {
     /** The dimensions of the selected vehicle profile. */
     val selectedDimensions: VehicleDimensions get() = VehicleDimensions.of(vehicleProfile, vehicleDimensions)
@@ -57,7 +57,6 @@ internal class UiPreferencesStore(private val settings: AppSettings) {
     fun setStationTable(table: StationTableState) = write { stationTable = table }
     fun setMqttEnabled(enabled: Boolean) = write { mqttEnabled = enabled }
     fun setIntersectionSort(mode: IntersectionSortMode) = write { intersectionSort = mode }
-    fun setMapHistoryShown(shown: Boolean) = write { mapHistoryShown = shown }
     fun setVehicleProfile(profile: SremProfile) = write { vehicleProfile = profile }
     fun setTxApproved(approved: Boolean) = write { txApproved = approved }
     fun setDebugMenuEnabled(enabled: Boolean) = write { debugMenuEnabled = enabled }
@@ -68,6 +67,7 @@ internal class UiPreferencesStore(private val settings: AppSettings) {
     fun setAutoConnectOnPlugin(enabled: Boolean) = write { autoConnectOnPlugin = enabled }
     fun setAutoRecordOnPlugin(enabled: Boolean) = write { autoRecordOnPlugin = enabled }
     fun setAutoRecordFolder(uri: String) = write { autoRecordFolder = uri }
+    fun setSmoothPosition(enabled: Boolean) = write { smoothPosition = enabled }
     fun save(edit: SettingsEdit) = write { save(edit) }
 
     private fun write(change: AppSettings.() -> Unit) {
@@ -89,7 +89,6 @@ internal class UiPreferencesStore(private val settings: AppSettings) {
             maxQueueAgeSeconds = mqtt.queueAgeSeconds,
             intersectionSort = settings.intersectionSort,
             mapStationTimeoutSeconds = settings.mapStationTimeoutSeconds,
-            mapHistoryShown = settings.mapHistoryShown,
             mapHistoryDays = settings.mapHistoryDays,
             vehicleProfile = settings.vehicleProfile,
             vehicleDimensions = SremProfile.entries.associateWith(settings::vehicleDimensions),
@@ -104,6 +103,7 @@ internal class UiPreferencesStore(private val settings: AppSettings) {
             autoRecordFolderUri = settings.autoRecordFolder,
             retryIntervalSeconds = reconnect.retryIntervalSeconds,
             giveUpSeconds = reconnect.giveUpSeconds,
+            smoothPosition = settings.smoothPosition,
         )
     }
 }

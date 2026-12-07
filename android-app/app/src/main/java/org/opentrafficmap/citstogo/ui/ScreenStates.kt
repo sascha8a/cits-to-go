@@ -71,8 +71,9 @@ internal data class MapUiState(
     val snapshot: LiveMapSnapshot?,
     val stations: List<DiscoveredStation>,
     val roadSideUnits: List<DiscoveredStation>,
-    val stationTimeoutMs: Long,
-    val historyShown: Boolean,
+    val staleAfterMs: Long,
+    /** Shows every road side unit instead of those heard within [historyDays]. */
+    val allRoadSideUnitsShown: Boolean,
     val historyDays: Int,
     val ownVehicleProfile: SremProfile?,
     val ownTrailer: Boolean,
@@ -102,9 +103,11 @@ internal data class SettingsUiState(
     val autoRecordFolderLabel: String,
     val retryIntervalSeconds: Int = ReconnectSettings.DEFAULT_RETRY_INTERVAL_S,
     val giveUpSeconds: Int = ReconnectSettings.DEFAULT_GIVE_UP_S,
+    val smoothPosition: Boolean = true,
 )
 
 internal sealed interface SettingsAction {
+    data class SetSmoothPosition(val enabled: Boolean) : SettingsAction
     data class SetMqttEnabled(val enabled: Boolean) : SettingsAction
     data class SetDebugMenuEnabled(val enabled: Boolean) : SettingsAction
     data class SetThemeMode(val mode: ThemeMode) : SettingsAction

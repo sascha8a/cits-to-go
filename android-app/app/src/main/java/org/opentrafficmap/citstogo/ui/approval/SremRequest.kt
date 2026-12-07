@@ -1,5 +1,6 @@
 package org.opentrafficmap.citstogo.ui.approval
 
+import org.opentrafficmap.citstogo.gnss.Confidence
 import org.opentrafficmap.citstogo.data.SessionCommand
 import org.opentrafficmap.citstogo.intersection.IntersectionSnapshot
 import org.opentrafficmap.citstogo.srem.SremProfile
@@ -33,9 +34,13 @@ internal sealed interface SremRequest {
                     map.key.region, map.key.id, inboundLaneId, outboundLaneId,
                     fix.latitudeE7, fix.longitudeE7, fix.timeMs,
                     sremPackageRequestTimeMs(map, inboundLaneId, fix, profile, nowMs),
-                    fix.heading, fix.accuracyM != null, profile.preferenceCode,
+                    fix.heading, fix.accuracyM?.let(::accurate) == true, profile.preferenceCode,
                 ),
             )
         }
     }
 }
+
+/** The same accuracy indicator as in CAM: 95 % within 5 m. */
+private fun accurate(radius68M: Float): Boolean =
+    Confidence.radius95(Confidence.sigmaFromRadius68(radius68M.toDouble())) <= 5.0

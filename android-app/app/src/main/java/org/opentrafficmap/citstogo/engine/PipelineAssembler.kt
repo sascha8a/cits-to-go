@@ -8,11 +8,13 @@ import org.opentrafficmap.citstogo.data.PipelineEdge
 import org.opentrafficmap.citstogo.data.PipelineNodeId
 import org.opentrafficmap.citstogo.data.PipelineNodeState
 import org.opentrafficmap.citstogo.data.PipelineSnapshot
+import org.opentrafficmap.citstogo.data.PositionDetail
 import org.opentrafficmap.citstogo.data.QueueGauge
 import org.opentrafficmap.citstogo.data.QueueName
 import org.opentrafficmap.citstogo.data.SourceState
 import org.opentrafficmap.citstogo.data.StageMetrics
 import org.opentrafficmap.citstogo.data.TransmissionState
+import org.opentrafficmap.citstogo.gnss.GnssState
 import org.opentrafficmap.citstogo.protocol.FirmwareStatistics
 import org.opentrafficmap.citstogo.transport.BleGattSerial
 
@@ -35,6 +37,7 @@ internal data class PipelineInputs(
     val publisher: PipelineNodeState?,
     val tx: TransmissionState,
     val txQueue: QueueGauge?,
+    val position: GnssState? = null,
 )
 
 /** Pure mapping from sampled node state to the fixed pipeline topology the UI renders. */
@@ -105,6 +108,8 @@ internal object PipelineAssembler {
             if (flow.routesPublisher) edges += PipelineEdge(PipelineNodeId.Graph, PipelineNodeId.Mqtt, flow.toPublisher)
         }
 
+        input.position?.let { nodes += positionNode(it) }
+
         if (live != null) {
             nodes += PipelineNodeState(
                 id = PipelineNodeId.Tx,
@@ -138,6 +143,21 @@ internal object PipelineAssembler {
             queues = queues,
         )
     }
+
+    private fun positionNode(gnss: GnssState) = PipelineNodeState(
+        id = PipelineNodeId.Gnss,
+        phase = gnss.status,
+        accepted = gnss.samples,
+        emitted = gnss.samples - gnss.rejected,
+        dropped = gnss.rejected,
+        position = PositionDetail(
+            accuracy95M = gnss.estimate?.horizontal95M,
+            satellitesUsed = gnss.satellites?.used,
+            satellitesVisible = gnss.satellites?.visible,
+            dualFrequency = gnss.satellites?.dualFrequency == true,
+            smoothed = gnss.smoothing,
+        ),
+    )
 
     private fun PipelineNodeState.degradedWhenFull(): PipelineNodeState =
         if (status == NodeStatus.Running && queues.any { it.fill >= QUEUE_DEGRADED_FILL }) copy(status = NodeStatus.Degraded) else this

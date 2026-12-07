@@ -228,9 +228,9 @@ class StationDiscoveryStore(
             return JSONObject().put(KEY_VERSION, JSON_VERSION).put(KEY_STATIONS, stations).toString()
         }
 
-        const val MAX_STATIONS = 500
+        const val MAX_STATIONS = 8_192
 
-        const val MAX_ROAD_SIDE_UNITS = 500
+        const val MAX_ROAD_SIDE_UNITS = 8_192
 
         private const val MIN_LATITUDE_E7 = -900_000_000
         private const val MAX_LATITUDE_E7 = 900_000_000

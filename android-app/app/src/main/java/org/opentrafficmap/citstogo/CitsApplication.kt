@@ -6,8 +6,18 @@ import org.opentrafficmap.citstogo.data.AndroidSessionRepository
 import org.opentrafficmap.citstogo.data.AppSettings
 import org.opentrafficmap.citstogo.data.StationHistoryStorage
 import org.opentrafficmap.citstogo.data.UiPreferencesStore
-import org.opentrafficmap.citstogo.ui.DevicePositionStore
+import org.opentrafficmap.citstogo.gnss.GnssNode
 import org.opentrafficmap.citstogo.ui.StatusMessages
+import org.opentrafficmap.citstogo.ui.DevicePosition
+import org.opentrafficmap.citstogo.ui.toDevicePosition
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import org.opentrafficmap.citstogo.logging.AppLogging
 import org.opentrafficmap.citstogo.transport.UsbPermissionBroker
 import org.opentrafficmap.citstogo.update.AppUpdateNotifier
@@ -21,7 +31,12 @@ class CitsApplication : Application() {
     internal val sessions by lazy { AndroidSessionRepository(this, stationHistory) }
     internal val updateNotifier by lazy { AppUpdateNotifier(this, settings) }
     internal val uiPreferences by lazy { UiPreferencesStore(settings) }
-    internal val devicePosition by lazy { DevicePositionStore() }
+    internal val gnss by lazy { GnssNode(this, uiPreferences.state) }
+    /** The position as the screens show it; changes only with a new estimate. */
+    internal val devicePosition: StateFlow<DevicePosition?> by lazy {
+        gnss.state.map { it.estimate }.distinctUntilChanged().map { it?.toDevicePosition() }
+            .stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, null)
+    }
     internal val statusMessages by lazy { StatusMessages() }
     internal val usbPermissions by lazy { UsbPermissionBroker(this) }
     override fun onCreate() {

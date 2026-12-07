@@ -1,5 +1,6 @@
 package org.opentrafficmap.citstogo.ui.intersection
 
+import org.opentrafficmap.citstogo.intersection.phaseColorResId
 import org.opentrafficmap.citstogo.ui.IntersectionScreenStatus
 import org.opentrafficmap.citstogo.ui.IntersectionUiState
 

@@ -54,4 +54,12 @@ class SremRequestTest {
             command,
         )
     }
+
+    @Test
+    fun aCoarsePositionIsNotMarkedAccurate() {
+        // 4 m at 68 % is 6.5 m at 95 %.
+        val command = (build(position = fix.copy(accuracyM = 4f)) as SremRequest.Ready).command
+
+        assertEquals(false, command.positionAccurate)
+    }
 }

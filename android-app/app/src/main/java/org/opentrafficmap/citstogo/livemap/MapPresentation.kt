@@ -39,17 +39,30 @@ internal data class MapPresentation(
     companion object {
         val Empty = MapPresentation(LiveMap(emptyList(), emptyList()), emptyList(), 0)
 
+        /**
+         * Road side units heard within [historyDays], all for 0, and the live map. A road side unit that also sends
+         * CAMs shows once, as a road side unit. While [receiving], what was not heard within [staleAfterMs] is stale.
+         */
         fun build(
             snapshot: LiveMapSnapshot?,
             knownRoadSideUnits: List<DiscoveredStation>,
-            stationTimeoutMs: Long,
-            showHistory: Boolean,
+            staleAfterMs: Long,
             historyDays: Int,
+            receiving: Boolean,
             nowMs: Long,
-        ) = MapPresentation(
-            liveMap = snapshot?.let { LiveMapModel.build(it, nowMs, stationTimeoutMs) } ?: Empty.liveMap,
-            roadSideUnits = if (showHistory) RoadSideUnitHistory.build(knownRoadSideUnits, nowMs, historyDays) else emptyList(),
-            nowMs = nowMs,
-        )
+        ): MapPresentation {
+            val staleMs = LiveMapModel.staleAfterMs(staleAfterMs)
+            val roadSideUnits = RoadSideUnitHistory.build(
+                knownRoadSideUnits, nowMs, historyDays,
+                heardAtMs = snapshot?.roadSideUnitsHeardAtMs.orEmpty(),
+                staleAfterMs = staleMs.takeIf { receiving },
+            )
+            val shown = roadSideUnits.mapTo(HashSet()) { it.macAddress }
+            val liveMap = snapshot?.let { live ->
+                val stations = live.stations.filterNot { it.roadSideUnit && it.macAddress in shown }
+                LiveMapModel.build(live.copy(stations = stations), nowMs, staleMs, receiving)
+            } ?: Empty.liveMap
+            return MapPresentation(liveMap, roadSideUnits, nowMs)
+        }
     }
 }

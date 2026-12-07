@@ -12,8 +12,8 @@ capture thread   CitsBridgeService.handlePacket() → ItsFrameExtractor → ItsP
                      → StationDiscoveryStore.observe(...)                       (discovery table)
 status broadcast publishStatus() → EXTRA_LIVE_MAP_SNAPSHOT and EXTRA_ROAD_SIDE_UNITS, at most once per second
 activity         MainActivity keeps the last LiveMapSnapshot and road side units
-Map page         every second while resumed: LiveMapModel.build(snapshot, now, station timeout),
-                     with the history button on also RoadSideUnitHistory.build(road side units, now, days)
+Map page         every second while resumed: MapPresentation.build(snapshot, road side units, stale time, days,
+                     receiving, now), which runs RoadSideUnitHistory.build() and LiveMapModel.build()
                      → LiveMapFeatures → GeoJsonSource "roadSideUnits" / "denm-traces" / "denm-zones" /
                                          "stations" / "denms" / "focus"
                      → LineLayer and SymbolLayer with MapIcons
@@ -30,7 +30,7 @@ Map page         every second while resumed: LiveMapModel.build(snapshot, now, s
   to the status broadcast at most once per second. Event zones and traces travel as absolute positions in one
   `IntArray` per line (`PositionLine`), together at most 4,000 positions; should more be active, the lines of the
   events received last come first. The captures never had more than 66 at once.
-- **Model** (`livemap/LiveMapModel.kt`) is plain Kotlin: from a snapshot, the current time and the station timeout
+- **Model** (`livemap/LiveMapModel.kt`) is plain Kotlin: from a snapshot, the current time and the stale time
   it computes what is visible, in display units, with labels (`StationTypes`, `DenmCauses`) and icon names.
 - **Layers** (`livemap/LiveMapLayers.kt`) turn the model into GeoJSON features (`LiveMapFeatures`, covered by JVM
   tests) and add six sources, two line layers and five symbol layers to the style, from the bottom: road side units
@@ -61,8 +61,10 @@ own location engine stays off. Without location permission the map works without
 - The last CAM of each station is kept with its reception time on the phone.
 - A CAM older than the stored one is dropped. The comparison uses `generationDeltaTime` modulo 65,536 ms, which
   catches reordered frames in captures; after 30 s without a CAM any CAM counts as newer.
-- Stations are removed after the longest possible timeout (300 s), so the store does not depend on the setting. At
-  most 500 stations are kept; the oldest goes first.
+- Stations are removed after the longest time the map can show them (900 s), so the store does not depend on the
+  setting. At most 500 stations are kept; the oldest goes first.
+- The store also notes when each road side unit, by its address in the discovery table, last sent anything in this
+  capture or replay, for at most 1,024 units.
 
 **DENM events**, keyed by the actionID (originating station ID and sequence number), following EN 302 637-3 V1.3.1
 §8.4.2 and TS 103 831:
@@ -81,20 +83,18 @@ An event expires at `detectionTime + validityDuration` (600 s when the DENM leav
 time of the frame shifts this, so an event stays as long after its reception as it was valid after its capture.
 With captures that store whole-second timestamps, replayed expiry is accurate to about ±2 s.
 
-## Timeouts and the setting
+## Stale time
 
-| | Value | Reason |
+**Settings → Map → Stale after** (default 10 s, range 5–300 s) is the only delay of the map.
+
+| Marker | Translucent (only while capturing or replaying) | Disappears |
 |---|---|---|
-| Marker turns grey | 3 s, fixed | One lost CAM leaves a gap of 2 s; snapshot and refresh add up to 2 s |
-| Marker disappears | **Settings → Map → Station timeout**, default 10 s | A stale marker is at most about 100–140 m off |
-| Setting range | 5–300 s | 300 s matches the OpenTrafficMap web map, for logging use |
-| Road side units | at least 30 s | They do not move, and no specification limits their CAM interval |
+| CAM station | not heard within the stale time; also grey | after three times the stale time |
+| DENM event | no repetition within the stale time | when it expires or is terminated |
+| Road side unit | not heard within the stale time | never; see the days limit below |
 
-For this timeout, a station counts as a road side unit when its CAM has `rsuContainerHighFrequency`, whatever its
-station type. The timeout is applied when the page draws the snapshot, so a change takes effect at once, also for a
-stopped capture. After a pseudonym change the old marker stays as a duplicate until it times out.
-
-DENM events have no timeout of their own: they show until they expire or are terminated.
+Without a capture or replay nothing is translucent. The setting is applied when the page draws, so a change takes
+effect at once. After a pseudonym change the old marker stays as a duplicate until it disappears.
 
 ## Display
 
@@ -137,30 +137,30 @@ DENM events have no timeout of their own: they show until they expire or are ter
 - While the map is shown, swiping does not open the navigation drawer, so that swipes move the map; the menu button
   still opens the drawer.
 
-## Road side units from history
+## Road side units
 
-The history button above the follow button (off by default; the app remembers it) adds the road side units of the
-[discovery table](DISCOVERED_STATIONS.md) to the map, also when nothing is being received. They are the stations whose
-GeoNetworking address carries station type 15, at the last position of their own Source Position Vector; unlike the
-road side unit timeout of the live map, this does not depend on the CAM. A traffic light icon marks the units the phone
-heard sending MAPEM, SPATEM or SSEM directly, a mast with radio waves all others: units that only send beacons, IVIMs
-or DENMs, and units known only from packets that other stations forwarded. Both are translucent and lie below the live markers. Tapping one shows
-its MAC address, when it was first and last heard, its message counts and its signal strength. A unit known only
-from packets that other stations forwarded has no message counts and no signal strength.
+The map always shows the road side units of the [discovery table](DISCOVERED_STATIONS.md), also when nothing is
+being received. They are the stations whose GeoNetworking address carries station type 15, at the last position of
+their own Source Position Vector. A traffic light icon marks the units the phone heard sending MAPEM, SPATEM or SSEM
+directly, a mast with radio waves all others: units that only send beacons, IVIMs or DENMs, and units known only from
+packets that other stations forwarded. They lie below the live markers. A unit that also sends CAMs shows only once,
+with this marker. Tapping one shows its MAC address, when it was first and last heard, its message counts and its
+signal strength. A unit known only from packets that other stations forwarded has no message counts and no signal
+strength.
+
+**Settings → Map → Road side units heard within** limits them to units last heard within that many days, 30 by
+default; empty or 0 shows all. Units heard in the current capture or replay always show. Settings saved by an earlier
+version keep their value. The history button above the follow button shows all units until it is tapped again or the
+app restarts; it is hidden when the setting already shows all.
 
 A double tap on the GeoNetworking position of a row on the Discovered Stations page opens the map there: follow
-turns off, the map centres on the position and the detail card of the station opens and keeps updating. A road
-side unit turns the history on and is marked by its history marker; any other station, or a unit the history does
-not show, gets a pin. Pin and card stay until the card is closed, the map or another marker is tapped, or the page
-is left.
+turns off, the map centres on the position and the detail card of the station opens and keeps updating. A road side
+unit that the map shows is marked by its own marker; any other station gets a pin. Pin and card stay until the card
+is closed, the map or another marker is tapped, or the page is left.
 
-**Settings → Map → Road side units heard within** limits the history to units last heard within that many days.
-Empty or 0, the default, shows all. Replayed captures count with their capture time.
-
-The discovery table keeps up to 500 road side units apart from the 500 other stations, so that passing traffic
-does not push them out. The service publishes them with the status broadcast at most once per second, in addition
-to the rows the table shows. **Clear list** on the Discovered Stations page keeps them unless its dialog is told to
-forget them as well.
+The discovery table keeps up to 8,192 road side units apart from the 8,192 other stations, so that passing traffic
+does not push them out. **Clear list** on the Discovered Stations page keeps them unless its dialog is told to forget
+them as well.
 
 ## Map source and attribution
 
@@ -192,8 +192,8 @@ Then open **Home → Replay PCAP**, choose the file and switch to **Map**. Check
 
 - stations appear with the pictogram of their type and a pointer along their heading (none before the first one, the
   last one while they stand), which stays
-  right when the map is rotated or tilted; they turn grey after 3 s without a CAM and disappear after the station
-  timeout,
+  right when the map is rotated or tilted; they turn grey after the stale time without a CAM and disappear after
+  three times that,
 - a station whose CAM reports a trailer has one behind its circle, opposite the pointer, also on a rotated or tilted
   map; field captures rarely contain one, but a recording of a second phone that broadcasts CAMs with a trailer in
   its vehicle profile does,
@@ -203,9 +203,8 @@ Then open **Home → Replay PCAP**, choose the file and switch to **Map**. Check
 - nothing renders or refreshes while the app is in the background,
 - a double tap on a position on the Discovered Stations page opens the map there with a pin (or, for a road side
   unit, with the history on) and the card of the station; closing the card removes the pin,
-- with the history button on, the road side units of the capture appear and stay after the replay ends; tapping one
-  shows its card; a days limit in the settings hides older ones; turning the button off removes them and closes
-  their card; the button keeps its state after a restart.
+- the road side units of the capture appear, turn translucent when not heard, and stay, solid, after the replay ends;
+  the history button adds those older than the days limit and is off again after a restart.
 
 The own vehicle needs a real drive with a CAM broadcast. With a trailer in the vehicle profile, also on a bicycle or
 without a length, the own icon pulls a trailer once it moves, which turns with the
@@ -238,13 +237,13 @@ trailer.
 - Without a data connection and no cached style, the page shows no stations or DENMs either, until the style has
   loaded.
 - Only stations the phone receives itself are shown; there is no OpenTrafficMap backend.
-- MAPEM, SPATEM and IVIM are not on the map; intersections stay in Intersection View.
+- MAPEM, SPATEM and IVIM are not on the map; intersections stay in Intersection View. The [Driver View](DRIVER_VIEW.md)
+  draws the lanes and signal phase of the intersection ahead on its own tilted map.
 - DENM events are points; traces, event zones and closed lanes are not drawn yet.
 - Trailers have a fixed size, whatever length the CAM carries. They are drawn opposite the heading, which is the
   direction of travel, so a reversing vehicle shows its trailer on the wrong side.
 - Replay runs in real time only.
 - Infrastructure DENMs without a centrally assigned actionID can show twice when several road side units send them.
-- Road side units from history show where they last were and are not updated by the live map; a unit that also
-  sends CAMs appears twice while it is live.
+- Road side units show at their last GeoNetworking position, not at the position of their CAM.
 - Rows stored by app versions before 2.56.0 carry no GeoNetworking station type, so such a road side unit shows in
   history only after it has been heard again, live or in a replay.

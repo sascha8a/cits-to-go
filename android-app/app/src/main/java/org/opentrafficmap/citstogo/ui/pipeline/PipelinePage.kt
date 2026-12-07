@@ -47,6 +47,7 @@ import java.util.Locale
 import org.opentrafficmap.citstogo.R
 import org.opentrafficmap.citstogo.data.NodeStatus
 import org.opentrafficmap.citstogo.data.PipelineNodeId
+import org.opentrafficmap.citstogo.data.PositionDetail
 import org.opentrafficmap.citstogo.data.QueueGauge
 import org.opentrafficmap.citstogo.ui.components.StatusChip
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
@@ -82,6 +83,11 @@ internal fun PipelinePage(state: PipelineUiState, modifier: Modifier = Modifier)
                 FlowConnector(state.edge(PipelineNodeId.Graph, sink))
                 NodeCard(node)
             }
+        }
+        state.node(PipelineNodeId.Gnss)?.let { gnss ->
+            Spacer(Modifier.height(10.dp))
+            SectionTitle(stringResource(R.string.pipeline_section_position))
+            NodeCard(gnss)
         }
         state.node(PipelineNodeId.Tx)?.let { tx ->
             Spacer(Modifier.height(10.dp))
@@ -164,6 +170,7 @@ private fun NodeCard(node: PipelineNodeUi) {
             }
             StatusChip(phaseLabel, container, ink)
         }
+        state.position?.let { PositionLine(it) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Metric(stringResource(R.string.pipeline_in), node.rates.inPerSecond, state.accepted, Modifier.weight(1f))
             Metric(stringResource(R.string.pipeline_out), node.rates.outPerSecond, state.emitted, Modifier.weight(1f))
@@ -230,6 +237,21 @@ private fun QueueBar(queue: QueueGauge, expanded: Boolean) {
         }
         Text(details.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
     }
+}
+
+@Composable
+private fun PositionLine(position: PositionDetail) {
+    val locale = LocalConfiguration.current.locales[0]
+    val used = position.satellitesUsed
+    val visible = position.satellitesVisible
+    val parts = listOfNotNull(
+        position.accuracy95M?.let { stringResource(R.string.pipeline_gnss_accuracy, String.format(locale, "%.1f", it)) }
+            ?: stringResource(R.string.pipeline_gnss_no_fix),
+        if (used != null && visible != null) stringResource(R.string.pipeline_gnss_satellites, used, visible) else null,
+        if (position.dualFrequency) stringResource(R.string.pipeline_gnss_dual_frequency) else null,
+        stringResource(if (position.smoothed) R.string.pipeline_gnss_smoothed else R.string.pipeline_gnss_raw),
+    )
+    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
 }
 
 @Composable

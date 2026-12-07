@@ -113,6 +113,11 @@ internal fun SettingsPage(
             onHistoryDaysChange = { draftMapHistoryDays = it },
         )
 
+        LocationCard(
+            smoothPosition = state.smoothPosition,
+            onSmoothPositionChange = { onAction(SettingsAction.SetSmoothPosition(it)) },
+        )
+
         BluetoothCard(
             bridgeRunning = bridgeRunning,
             bluetoothEnrollmentRunning = enrollment.busy,

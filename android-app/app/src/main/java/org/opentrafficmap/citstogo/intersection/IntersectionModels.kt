@@ -14,7 +14,6 @@ data class IntersectionSnapshot(
 }
 
 enum class SelectionSource : Serializable {
-    DeviceLocation,
     LatestObserved,
 }
 
@@ -66,7 +65,17 @@ data class LaneConnection(
     val signalGroup: Int?,
     val connectionId: Int?,
     val remoteIntersection: IntersectionKey?,
+    /** MAPEM AllowedManeuvers of this connection, 0 when not sent: see [Maneuver]. */
+    val maneuvers: Int = 0,
 ) : Serializable
+
+/** The direction bits of [LaneConnection.maneuvers]. */
+object Maneuver {
+    const val STRAIGHT = 1
+    const val LEFT = 1 shl 1
+    const val RIGHT = 1 shl 2
+    const val U_TURN = 1 shl 3
+}
 
 enum class LaneType : Serializable {
     Vehicle,

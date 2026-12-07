@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
@@ -64,15 +65,16 @@ internal fun MapCard(
             onValueChange = onStationTimeoutSecondsChange,
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("Station timeout") },
+            label = { Text(stringResource(R.string.map_stale_after_label)) },
             placeholder = { Text(MapStationTimeout.DEFAULT_SECONDS.toString()) },
-            suffix = { Text("s") },
+            suffix = { Text(stringResource(R.string.map_stale_after_suffix)) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             supportingText = {
                 Text(
-                    "Markers turn grey after ${LiveMapModel.STALE_AFTER_MS / 1_000} s without a CAM and " +
-                        "disappear after this timeout (${range.first}–${range.last} s). Road side units stay " +
-                        "at least ${LiveMapModel.MIN_ROAD_SIDE_UNIT_TIMEOUT_MS / 1_000} s.",
+                    stringResource(
+                        R.string.map_stale_after_supporting,
+                        LiveMapModel.STATION_REMOVAL_FACTOR, range.first, range.last,
+                    ),
                 )
             },
             trailingIcon = {
@@ -103,6 +105,26 @@ internal fun MapCard(
                     modifier = Modifier.size(20.dp),
                 )
             },
+        )
+    }
+}
+
+/** Applies at once, like the other switches: it also changes what CAM and SREM transmit. */
+@Composable
+internal fun LocationCard(
+    smoothPosition: Boolean,
+    onSmoothPositionChange: (Boolean) -> Unit,
+) {
+    SettingsSection(
+        leading = { SectionIcon(Icons.Rounded.MyLocation, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer) },
+        title = stringResource(R.string.settings_location_title),
+        subtitle = stringResource(R.string.settings_location_subtitle),
+    ) {
+        SettingToggleRow(
+            title = stringResource(R.string.settings_smooth_position),
+            description = stringResource(R.string.settings_smooth_position_description),
+            checked = smoothPosition,
+            onCheckedChange = onSmoothPositionChange,
         )
     }
 }

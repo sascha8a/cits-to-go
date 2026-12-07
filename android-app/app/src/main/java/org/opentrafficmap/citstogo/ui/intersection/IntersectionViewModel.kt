@@ -12,7 +12,6 @@ import org.opentrafficmap.citstogo.data.UiPreferences
 import org.opentrafficmap.citstogo.data.UiPreferencesStore
 import org.opentrafficmap.citstogo.intersection.IntersectionSnapshot
 import org.opentrafficmap.citstogo.ui.DevicePosition
-import org.opentrafficmap.citstogo.ui.DevicePositionStore
 import org.opentrafficmap.citstogo.ui.IntersectionScreenStatus
 import org.opentrafficmap.citstogo.ui.IntersectionSortMode
 import org.opentrafficmap.citstogo.ui.IntersectionUiState
@@ -24,17 +23,17 @@ import org.opentrafficmap.citstogo.ui.screenState
 internal class IntersectionViewModel(
     private val repository: SessionRepository,
     private val preferences: UiPreferencesStore,
-    private val position: DevicePositionStore,
+    private val position: StateFlow<DevicePosition?>,
     private val messages: StatusMessages,
 ) : ViewModel() {
     private val status = repository.state.map { status(it.runtime) }.distinctUntilChanged()
 
     val state: StateFlow<IntersectionUiState> = combine(
-        preferences.state, repository.intersections, status, position.position, ::intersectionState,
+        preferences.state, repository.intersections, status, position, ::intersectionState,
     ).screenState(
         viewModelScope,
         repository.state.value.let { session ->
-            intersectionState(preferences.value, session.intersections, status(session.runtime), position.position.value)
+            intersectionState(preferences.value, session.intersections, status(session.runtime), position.value)
         },
     )
 
@@ -43,7 +42,7 @@ internal class IntersectionViewModel(
     fun sendSrem(snapshot: IntersectionSnapshot, inboundLaneId: Int, outboundLaneId: Int) {
         val prefs = preferences.value
         val request = SremRequest.build(
-            prefs.txApproved, snapshot, inboundLaneId, outboundLaneId, position.position.value, prefs.vehicleProfile,
+            prefs.txApproved, snapshot, inboundLaneId, outboundLaneId, position.value, prefs.vehicleProfile,
             System.currentTimeMillis(),
         )
         when (request) {

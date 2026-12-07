@@ -38,6 +38,9 @@ import org.opentrafficmap.citstogo.intersection.secondsUntilChange
 import org.opentrafficmap.citstogo.intersection.selectableLaneIds
 
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import org.opentrafficmap.citstogo.intersection.connectorAlpha
+import org.opentrafficmap.citstogo.intersection.phaseColorResId
+import org.opentrafficmap.citstogo.intersection.style
 import org.opentrafficmap.citstogo.R
 import org.opentrafficmap.citstogo.ui.DevicePosition
 
@@ -60,7 +63,7 @@ internal fun DrawScope.drawIntersection(
 ) {
     val signalGroups = spat?.movementsBySignalGroup.orEmpty()
     fun phaseColor(state: MovementPhaseState) = paletteColor(state.phaseColorResId())
-    fun baseColor(type: LaneType) = paletteColor(type.baseColorResId())
+    fun baseColor(type: LaneType) = paletteColor(type.style().colorRes)
     val projection = geometry.project(size.width, size.height, zoomScale, panOffset, IntersectionPadding.toPx()) ?: return
     val (minX, maxX, minY, maxY) = projection.bounds
 
@@ -178,74 +181,29 @@ internal fun DrawScope.drawIntersection(
         }
     }
 
-    val crosswalkDash = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 8.dp.toPx()))
-    val bikeDash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 7.dp.toPx()))
-    val sidewalkDash = PathEffect.dashPathEffect(floatArrayOf(16.dp.toPx(), 8.dp.toPx()))
-    val medianDash = PathEffect.dashPathEffect(floatArrayOf(18.dp.toPx(), 10.dp.toPx()))
-    val stripingDash = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 4.dp.toPx(), 2.dp.toPx(), 4.dp.toPx()))
-    val parkingDash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx()))
-    val otherDash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 8.dp.toPx()))
-
     class LaneVisualStyle(
         val width: Float,
-        val pathEffect: PathEffect? = null,
-        val backingWidth: Float? = null,
-        val backingColor: Color = paletteColor(R.color.lane_backing).copy(alpha = 0.84f),
-        val centerGapWidth: Float? = null,
-        val unsignalizedAlpha: Float = 0.72f,
+        val pathEffect: PathEffect?,
+        val backingWidth: Float?,
+        val backingColor: Color,
+        val centerGapWidth: Float?,
+        val unsignalizedAlpha: Float,
     )
 
-    fun styleFor(type: LaneType): LaneVisualStyle = when (type) {
-        LaneType.Vehicle -> LaneVisualStyle(width = 4.5.dp.toPx(), unsignalizedAlpha = 0.58f)
-        LaneType.Crosswalk -> LaneVisualStyle(
-            width = 5.dp.toPx(),
-            pathEffect = crosswalkDash,
-            backingWidth = 8.dp.toPx(),
-            backingColor = paletteColor(R.color.lane_backing).copy(alpha = 0.76f),
-            unsignalizedAlpha = 0.76f,
-        )
-        LaneType.Bike -> LaneVisualStyle(
-            width = 3.5.dp.toPx(),
-            pathEffect = bikeDash,
-            backingWidth = 5.5.dp.toPx(),
-            backingColor = paletteColor(R.color.lane_backing).copy(alpha = 0.58f),
-            unsignalizedAlpha = 0.42f,
-        )
-        LaneType.Sidewalk -> LaneVisualStyle(
-            width = 3.dp.toPx(),
-            pathEffect = sidewalkDash,
-            backingWidth = 5.dp.toPx(),
-            backingColor = paletteColor(R.color.lane_backing).copy(alpha = 0.5f),
-            unsignalizedAlpha = 0.28f,
-        )
-        LaneType.Median -> LaneVisualStyle(
-            width = 6.dp.toPx(),
-            pathEffect = medianDash,
-            unsignalizedAlpha = 0.22f,
-        )
-        LaneType.Striping -> LaneVisualStyle(
-            width = 2.5.dp.toPx(),
-            pathEffect = stripingDash,
-            unsignalizedAlpha = 0.28f,
-        )
-        LaneType.TrackedVehicle -> LaneVisualStyle(
-            width = 6.dp.toPx(),
-            backingWidth = 8.dp.toPx(),
-            backingColor = paletteColor(R.color.lane_backing).copy(alpha = 0.54f),
-            centerGapWidth = 3.dp.toPx(),
-            unsignalizedAlpha = 0.4f,
-        )
-        LaneType.Parking -> LaneVisualStyle(
-            width = 3.dp.toPx(),
-            pathEffect = parkingDash,
-            unsignalizedAlpha = 0.25f,
-        )
-        LaneType.Other -> LaneVisualStyle(
-            width = 2.5.dp.toPx(),
-            pathEffect = otherDash,
-            unsignalizedAlpha = 0.22f,
+    val styles = LaneType.entries.associateWith { type ->
+        val style = type.style()
+        LaneVisualStyle(
+            width = style.widthDp.dp.toPx(),
+            pathEffect = style.dashDp?.let { dash ->
+                PathEffect.dashPathEffect(FloatArray(dash.size) { dash[it].dp.toPx() })
+            },
+            backingWidth = style.backingWidthDp?.dp?.toPx(),
+            backingColor = paletteColor(R.color.lane_backing).copy(alpha = style.backingAlpha),
+            centerGapWidth = style.centerGapDp?.dp?.toPx(),
+            unsignalizedAlpha = style.unsignalizedAlpha,
         )
     }
+    fun styleFor(type: LaneType): LaneVisualStyle = styles.getValue(type)
 
     fun drawCenterGap(path: Path, style: LaneVisualStyle) {
         style.centerGapWidth?.let { centerGapWidth ->
@@ -294,20 +252,7 @@ internal fun DrawScope.drawIntersection(
         drawCenterGap(path, style)
     }
 
-    fun renderOrder(type: LaneType): Int = when (type) {
-        LaneType.Median -> 0
-        LaneType.Striping -> 1
-        LaneType.Parking -> 2
-        LaneType.Sidewalk -> 3
-        LaneType.Bike -> 4
-        LaneType.TrackedVehicle -> 5
-        LaneType.Vehicle -> 6
-        LaneType.Other -> 7
-        LaneType.Crosswalk -> 8
-    }
-
-    map.lanes.sortedBy { renderOrder(it.laneType) }.forEach { lane ->
-        if (lane.nodes.size < 2) return@forEach
+    geometry.lanes.forEach { lane ->
         val color = baseColor(lane.laneType)
         val path = lanePath(lane)
         val style = styleFor(lane.laneType)
@@ -374,14 +319,14 @@ internal fun DrawScope.drawIntersection(
                 end.y,
             )
         }
-        val signalized = connection.signalGroup?.let(signalGroups::containsKey) == true
-        val tram = lane.laneType == LaneType.TrackedVehicle || connectedLane.laneType == LaneType.TrackedVehicle
-        // Selected movement connections stand out; at rest signalized/tram connectors lead and
-        // plain MAPEM topology connectors stay visible but recede, so nothing looks disconnected.
-        val connectionAlpha = when {
-            selectedCrosswalkLaneIds.isNotEmpty() -> 0.92f
-            signalized || tram -> 0.66f
-            else -> 0.40f
+        // Selected movement connections stand out.
+        val connectionAlpha = if (selectedCrosswalkLaneIds.isNotEmpty()) {
+            0.92f
+        } else {
+            connectorAlpha(
+                signalized = connection.signalGroup?.let(signalGroups::containsKey) == true,
+                tram = lane.laneType == LaneType.TrackedVehicle || connectedLane.laneType == LaneType.TrackedVehicle,
+            )
         }
         // Emphasize connections that are currently tappable targets (leaving the selected inbound
         // lane and compatible with the vehicle type) so the lane -> connection path is discoverable.
@@ -494,30 +439,4 @@ internal fun DrawScope.drawIntersection(
         }
     }
 
-}
-
-internal fun MovementPhaseState.phaseColorResId(): Int = when (this) {
-    MovementPhaseState.StopAndRemain,
-    MovementPhaseState.StopThenProceed -> R.color.phase_stop
-    MovementPhaseState.PreMovement,
-    MovementPhaseState.PermissiveClearance,
-    MovementPhaseState.ProtectedClearance,
-    MovementPhaseState.CautionConflictingTraffic -> R.color.phase_caution
-    MovementPhaseState.PermissiveAllowed,
-    MovementPhaseState.ProtectedAllowed -> R.color.phase_allowed
-    MovementPhaseState.Dark,
-    MovementPhaseState.Unavailable,
-    MovementPhaseState.Unknown -> R.color.phase_unknown
-}
-
-private fun LaneType.baseColorResId(): Int = when (this) {
-    LaneType.Vehicle -> R.color.lane_vehicle
-    LaneType.Crosswalk -> R.color.lane_crosswalk
-    LaneType.Bike -> R.color.lane_bike
-    LaneType.Sidewalk -> R.color.lane_sidewalk
-    LaneType.TrackedVehicle -> R.color.lane_tracked_vehicle
-    LaneType.Parking -> R.color.lane_parking
-    LaneType.Median,
-    LaneType.Striping,
-    LaneType.Other -> R.color.lane_other
 }

@@ -26,6 +26,8 @@ data class LiveMapStation(
     /** Whether the CAM reports a trailer; false also when it leaves the trailer unknown. */
     val trailer: Boolean,
     val receivedAtMs: Long,
+    /** The address the CAM came from, which keys the station table; `null` when unknown. */
+    val macAddress: String? = null,
 ) : Serializable
 
 /**
@@ -89,6 +91,11 @@ class PositionLine(private val coordinates: IntArray) : Serializable {
 data class LiveMapSnapshot(
     val stations: List<LiveMapStation>,
     val denms: List<LiveMapDenm>,
+    /**
+     * When each road side unit was last heard in this capture or replay, in phone time and keyed by the address of
+     * the station table. Unlike the table it is right during a replay of an old recording.
+     */
+    val roadSideUnitsHeardAtMs: Map<String, Long> = emptyMap(),
 ) : Serializable
 
 /**
@@ -99,16 +106,18 @@ class LiveMapStore {
     // In the order of their latest CAM.
     private val stations = LinkedHashMap<Long, StationEntry>()
     private val denms = HashMap<ActionId, DenmEntry>()
+    // In the order they were last heard.
+    private val roadSideUnitsHeard = LinkedHashMap<String, Long>()
 
     /**
      * Adds a CAM or DENM; other and malformed messages are ignored. [capturedAtMs] is the capture time of the frame
      * in a replay and [receivedAtMs] when live.
      */
     @Synchronized
-    fun accept(packet: ItsPacket, receivedAtMs: Long, capturedAtMs: Long) {
+    fun accept(packet: ItsPacket, receivedAtMs: Long, capturedAtMs: Long, macAddress: String? = null) {
         try {
             when (packet.messageId) {
-                ItsPacketType.CAM.messageId -> CamDecoder.decode(packet)?.let { accept(it, receivedAtMs) }
+                ItsPacketType.CAM.messageId -> CamDecoder.decode(packet)?.let { accept(it, receivedAtMs, macAddress) }
                 ItsPacketType.DENM.messageId ->
                     DenmDecoder.decode(packet)?.let { accept(it, receivedAtMs, capturedAtMs) }
             }
@@ -118,12 +127,21 @@ class LiveMapStore {
     }
 
     @Synchronized
-    internal fun accept(cam: ReceivedCam, receivedAtMs: Long) {
+    internal fun accept(cam: ReceivedCam, receivedAtMs: Long, macAddress: String? = null) {
         val stored = stations[cam.stationId]
         if (stored != null && !stored.isOlderThan(cam, receivedAtMs)) return
         stations.remove(cam.stationId)
         if (stations.size >= MAX_STATIONS) stations.remove(stations.keys.first())
-        stations[cam.stationId] = StationEntry(cam, receivedAtMs, lastHeading = cam.heading ?: stored?.lastHeading)
+        stations[cam.stationId] =
+            StationEntry(cam, receivedAtMs, lastHeading = cam.heading ?: stored?.lastHeading, macAddress = macAddress)
+    }
+
+    /** Notes that the road side unit at [macAddress] sent any message at [receivedAtMs]. */
+    @Synchronized
+    fun heardRoadSideUnit(macAddress: String, receivedAtMs: Long) {
+        roadSideUnitsHeard.remove(macAddress)
+        if (roadSideUnitsHeard.size >= MAX_ROAD_SIDE_UNITS_HEARD) roadSideUnitsHeard.remove(roadSideUnitsHeard.keys.first())
+        roadSideUnitsHeard[macAddress] = receivedAtMs
     }
 
     /** Applies the receiving rules of EN 302 637-3 V1.3.1 §8.4.2, which TS 103 831 keeps. */
@@ -173,16 +191,17 @@ class LiveMapStore {
     fun clear() {
         stations.clear()
         denms.clear()
+        roadSideUnitsHeard.clear()
     }
 
     /**
-     * Drops stations after the longest station timeout and expired DENMs, and returns what remains to be shown. The
+     * Drops stations after the longest time the map keeps them and expired DENMs, and returns what remains to be shown. The
      * event zones and traces share [MAX_LINE_POSITIONS]; should they not all fit, those of the events received last
      * come first.
      */
     @Synchronized
     fun snapshot(nowMs: Long): LiveMapSnapshot {
-        stations.values.removeAll { nowMs - it.receivedAtMs > LiveMapModel.MAX_STATION_TIMEOUT_MS }
+        stations.values.removeAll { nowMs - it.receivedAtMs > LiveMapModel.MAX_STATION_RETENTION_MS }
         denms.values.removeAll { it.expiresAtMs <= nowMs }
         var linePositionsLeft = MAX_LINE_POSITIONS
         return LiveMapSnapshot(
@@ -192,10 +211,16 @@ class LiveMapStore {
                     linePositionsLeft -= (denm.eventZone?.size ?: 0) + denm.traces.sumOf { it.size }
                 }
             },
+            roadSideUnitsHeardAtMs = LinkedHashMap(roadSideUnitsHeard),
         )
     }
 
-    private class StationEntry(val cam: ReceivedCam, val receivedAtMs: Long, val lastHeading: Int?) {
+    private class StationEntry(
+        val cam: ReceivedCam,
+        val receivedAtMs: Long,
+        val lastHeading: Int?,
+        val macAddress: String?,
+    ) {
         /**
          * Whether [newer] follows this CAM. The generationDeltaTime wraps every 65.536 s, so it orders CAMs only
          * within half that range; after a longer gap any CAM is newer.
@@ -217,6 +242,7 @@ class LiveMapStore {
             speedCms = cam.speedCms,
             trailer = cam.trailer == true,
             receivedAtMs = receivedAtMs,
+            macAddress = macAddress,
         )
     }
 
@@ -266,6 +292,7 @@ class LiveMapStore {
     private companion object {
         const val MAX_STATIONS = 500
         const val MAX_DENMS = 200
+        const val MAX_ROAD_SIDE_UNITS_HEARD = 1_024
 
         /** Shared budget for event zones and traces; about 100 DENMs with one 41-point trace each. */
         const val MAX_LINE_POSITIONS = 4_000

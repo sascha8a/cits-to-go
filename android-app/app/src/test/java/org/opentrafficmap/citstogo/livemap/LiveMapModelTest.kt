@@ -34,38 +34,44 @@ class LiveMapModelTest {
     )
 
     @Test
-    fun stationIsShownUntilTheTimeout() {
-        for (timeoutMs in listOf(5_000L, 10_000L, 300_000L)) {
-            assertEquals("$timeoutMs", 1, stationsAtAge(timeoutMs, timeoutMs).size)
-            assertEquals("$timeoutMs", 0, stationsAtAge(timeoutMs + 1, timeoutMs).size)
+    fun stationIsShownForThreeStaleTimes() {
+        for (staleMs in listOf(5_000L, 10_000L, 300_000L)) {
+            assertEquals("$staleMs", 1, stationsAtAge(3 * staleMs, staleMs).size)
+            assertEquals("$staleMs", 0, stationsAtAge(3 * staleMs + 1, staleMs).size)
         }
     }
 
     @Test
-    fun timeoutIsLimitedToTheSettingRange() {
-        assertEquals(1, stationsAtAge(5_000, timeoutMs = 1_000).size)
-        assertEquals(0, stationsAtAge(5_001, timeoutMs = 1_000).size)
-        assertEquals(1, stationsAtAge(300_000, timeoutMs = 3_600_000).size)
-        assertEquals(0, stationsAtAge(300_001, timeoutMs = 3_600_000).size)
+    fun staleTimeIsLimitedToTheSettingRange() {
+        assertEquals(1, stationsAtAge(15_000, staleAfterMs = 1_000).size)
+        assertEquals(0, stationsAtAge(15_001, staleAfterMs = 1_000).size)
+        assertEquals(1, stationsAtAge(900_000, staleAfterMs = 3_600_000).size)
+        assertEquals(0, stationsAtAge(900_001, staleAfterMs = 3_600_000).size)
     }
 
     @Test
-    fun stationTurnsStaleAfterThreeSeconds() {
-        assertFalse(stationsAtAge(2_999).single().stale)
-        assertTrue(stationsAtAge(3_000).single().stale)
+    fun stationTurnsStaleAfterTheStaleTimeWhileReceiving() {
+        assertFalse(stationsAtAge(10_000, 10_000).single().stale)
+        assertTrue(stationsAtAge(10_001, 10_000).single().stale)
+        assertFalse(stationsAtAge(30_000, 10_000, receiving = false).single().stale)
     }
 
     @Test
-    fun roadSideUnitsStayAtLeastThirtySeconds() {
-        // What counts is the road side unit container of the CAM, not the station type.
+    fun roadSideUnitsFollowTheSameStaleTime() {
         val roadSideUnit = car.copy(roadSideUnit = true, heading = null, lastHeading = null, speedCms = null)
-        val roadSideUnitStationType = car.copy(stationType = 15)
 
-        assertEquals(1, stationsAtAge(30_000, 10_000, roadSideUnit).size)
+        assertTrue(stationsAtAge(10_001, 10_000, roadSideUnit).single().stale)
         assertEquals(0, stationsAtAge(30_001, 10_000, roadSideUnit).size)
-        assertEquals(1, stationsAtAge(60_000, 60_000, roadSideUnit).size)
-        assertEquals(0, stationsAtAge(60_001, 60_000, roadSideUnit).size)
-        assertEquals(0, stationsAtAge(10_001, 10_000, roadSideUnitStationType).size)
+    }
+
+    @Test
+    fun denmTurnsStaleWhenNotRepeatedWithinTheStaleTimeWhileReceiving() {
+        val heard = jam.copy(receivedAtMs = nowMs - 10_000)
+        val silent = jam.copy(receivedAtMs = nowMs - 10_001)
+
+        assertFalse(denmsAt(nowMs, heard).single().stale)
+        assertTrue(denmsAt(nowMs, silent).single().stale)
+        assertFalse(denmsAt(nowMs, silent, receiving = false).single().stale)
     }
 
     @Test
@@ -225,13 +231,16 @@ class LiveMapModelTest {
 
     private fun stationsAtAge(
         ageMs: Long,
-        timeoutMs: Long = LiveMapModel.DEFAULT_STATION_TIMEOUT_MS,
+        staleAfterMs: Long = LiveMapModel.DEFAULT_STATION_TIMEOUT_MS,
         station: LiveMapStation = car,
+        receiving: Boolean = true,
     ): List<StationMarker> =
-        LiveMapModel.build(LiveMapSnapshot(listOf(station), emptyList()), station.receivedAtMs + ageMs, timeoutMs)
-            .stations
+        LiveMapModel.build(
+            LiveMapSnapshot(listOf(station), emptyList()), station.receivedAtMs + ageMs, staleAfterMs, receiving,
+        ).stations
 
-    private fun denmsAt(nowMs: Long, denm: LiveMapDenm = jam): List<DenmMarker> =
-        LiveMapModel.build(LiveMapSnapshot(emptyList(), listOf(denm)), nowMs, LiveMapModel.DEFAULT_STATION_TIMEOUT_MS)
-            .denms
+    private fun denmsAt(nowMs: Long, denm: LiveMapDenm = jam, receiving: Boolean = true): List<DenmMarker> =
+        LiveMapModel.build(
+            LiveMapSnapshot(emptyList(), listOf(denm)), nowMs, LiveMapModel.DEFAULT_STATION_TIMEOUT_MS, receiving,
+        ).denms
 }

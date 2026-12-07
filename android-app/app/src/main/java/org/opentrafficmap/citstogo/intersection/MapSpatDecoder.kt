@@ -326,12 +326,19 @@ object MapSpatDecoder {
         val hasConnectionId = bit()
         val hasManeuver = bit()
         val lane = constrained(0, 255).toInt()
-        if (hasManeuver) skipBits(12)
+        val maneuvers = if (hasManeuver) allowedManeuvers() else 0
         val remoteIntersection = if (hasRemote) intersectionReferenceId() else null
         val signalGroup = if (hasSignalGroup) constrained(0, 255).toInt() else null
         if (hasUserClass) constrained(0, 255)
         val connectionId = if (hasConnectionId) constrained(0, 255).toInt() else null
-        return LaneConnection(lane, signalGroup, connectionId, remoteIntersection)
+        return LaneConnection(lane, signalGroup, connectionId, remoteIntersection, maneuvers)
+    }
+
+    /** AllowedManeuvers, a 12-bit string; bit n of the string becomes bit n of the result. */
+    private fun UperBitReader.allowedManeuvers(): Int {
+        var mask = 0
+        repeat(12) { if (bit()) mask = mask or (1 shl it) }
+        return mask
     }
 
     private fun UperBitReader.connectionManeuverAssist(): Int {

@@ -87,6 +87,30 @@ class RoadSideUnitHistoryTest {
         assertEquals(2, RoadSideUnitHistory.build(listOf(atLimit, beyond), nowMs, 3).size)
     }
 
+    @Test
+    fun roadSideUnitsHeardInThisCaptureShowWhateverTheTableSays() {
+        // A replay of an old recording leaves old times in the table.
+        val replayed = trafficLight.copy(lastSeenMs = nowMs - 400 * DAY_MS)
+
+        assertTrue(RoadSideUnitHistory.build(listOf(replayed), nowMs, 30).isEmpty())
+        assertEquals(1, RoadSideUnitHistory.build(listOf(replayed), nowMs, 30, mapOf(replayed.macAddress to nowMs)).size)
+    }
+
+    @Test
+    fun roadSideUnitsNotHeardWithinTheStaleTimeAreStaleWhileReceiving() {
+        val heard = mapOf(trafficLight.macAddress to nowMs - 10_000, beaconOnly.macAddress to nowMs - 10_001)
+        val stations = listOf(trafficLight, beaconOnly, trafficLight.copy(macAddress = "02:42:42:00:00:03"))
+
+        assertEquals(
+            listOf(false, true, true),
+            RoadSideUnitHistory.build(stations, nowMs, MapHistoryDays.ALL, heard, staleAfterMs = 10_000).map { it.stale },
+        )
+        assertEquals(
+            listOf(false, false, false),
+            RoadSideUnitHistory.build(stations, nowMs, MapHistoryDays.ALL, heard, staleAfterMs = null).map { it.stale },
+        )
+    }
+
     private companion object {
         const val DAY_MS = 86_400_000L
     }

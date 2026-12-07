@@ -36,6 +36,7 @@ import org.maplibre.android.style.layers.PropertyFactory.textFont
 import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
 import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
 import org.maplibre.android.style.layers.PropertyFactory.textOffset
+import org.maplibre.android.style.layers.PropertyFactory.textOpacity
 import org.maplibre.android.style.layers.PropertyFactory.textOptional
 import org.maplibre.android.style.layers.PropertyFactory.textSize
 import org.maplibre.android.style.layers.PropertyFactory.visibility
@@ -83,6 +84,7 @@ object LiveMapFeatures {
                 addProperty(DENM_ID, denm.id)
                 addProperty(ICON, denm.iconGroup.icon)
                 addProperty(LABEL, denm.causeLabel)
+                addProperty(STALE, denm.stale)
             }
             Feature.fromGeometry(Point.fromLngLat(denm.longitude, denm.latitude), properties, denm.id)
         },
@@ -94,6 +96,7 @@ object LiveMapFeatures {
             val properties = JsonObject().apply {
                 addProperty(DENM_ID, denm.id)
                 addProperty(ALERT, denm.iconGroup.alert)
+                addProperty(STALE, denm.stale)
             }
             Feature.fromGeometry(line(denm.eventZone), properties)
         },
@@ -103,7 +106,10 @@ object LiveMapFeatures {
     fun denmTraces(denms: List<DenmMarker>): FeatureCollection = FeatureCollection.fromFeatures(
         denms.flatMap { denm ->
             denm.traces.map { trace ->
-                val properties = JsonObject().apply { addProperty(DENM_ID, denm.id) }
+                val properties = JsonObject().apply {
+                    addProperty(DENM_ID, denm.id)
+                    addProperty(STALE, denm.stale)
+                }
                 Feature.fromGeometry(line(trace), properties)
             }
         },
@@ -117,6 +123,7 @@ object LiveMapFeatures {
             val properties = JsonObject().apply {
                 addProperty(MAC_ADDRESS, unit.macAddress)
                 addProperty(ICON, unit.icon)
+                addProperty(STALE, unit.stale)
             }
             Feature.fromGeometry(Point.fromLngLat(unit.longitude, unit.latitude), properties, unit.macAddress)
         },
@@ -172,8 +179,8 @@ object LiveMapLayers {
     const val FOCUS = "focus"
     const val OWN_TRAILER = "own-trailer"
     private const val STALE_OPACITY = 0.6f
-    private const val HISTORY_OPACITY = 0.75f
     private const val DENM_LINE_OPACITY = 0.95f
+    private const val STALE_DENM_LINE_OPACITY = 0.5f
     // The font of the cause under a DENM marker, served by the glyphs of both OpenFreeMap styles.
     private val LABEL_FONT = arrayOf("Noto Sans Bold")
     private const val LABEL_HALO = 0xD9111827.toInt()
@@ -183,6 +190,8 @@ object LiveMapLayers {
     fun addTo(style: Style) {
         if (style.getSource(STATIONS) != null) return
         val stale = eq(get(LiveMapFeatures.STALE), true)
+        val staleOpacity = iconOpacity(switchCase(stale, literal(STALE_OPACITY), literal(1f)))
+        val denmLineOpacity = lineOpacity(switchCase(stale, literal(STALE_DENM_LINE_OPACITY), literal(DENM_LINE_OPACITY)))
         style.addSource(GeoJsonSource(ROAD_SIDE_UNITS))
         style.addSource(GeoJsonSource(DENM_TRACES))
         style.addSource(GeoJsonSource(DENM_ZONES))
@@ -193,7 +202,7 @@ object LiveMapLayers {
         add(
             SymbolLayer(ROAD_SIDE_UNITS, ROAD_SIDE_UNITS).withProperties(
                 iconImage(get(LiveMapFeatures.ICON)),
-                iconOpacity(HISTORY_OPACITY),
+                staleOpacity,
                 iconAllowOverlap(true),
                 iconIgnorePlacement(true),
             ),
@@ -203,7 +212,7 @@ object LiveMapLayers {
                 lineColor(MapIcons.DENM_ALERT),
                 lineWidth(4f),
                 lineDasharray(arrayOf(2f, 1.4f)),
-                lineOpacity(DENM_LINE_OPACITY),
+                denmLineOpacity,
             ),
         )
         add(
@@ -216,13 +225,12 @@ object LiveMapLayers {
                     ),
                 ),
                 lineWidth(5f),
-                lineOpacity(DENM_LINE_OPACITY),
+                denmLineOpacity,
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
             ),
         )
         val staleSuffix = switchCase(stale, literal(MapIcons.STALE_SUFFIX), literal(""))
-        val staleOpacity = iconOpacity(switchCase(stale, literal(STALE_OPACITY), literal(1f)))
         val trailerSuffix =
             switchCase(eq(get(LiveMapFeatures.TRAILER), true), literal(MapIcons.TRAILER_SUFFIX), literal(""))
         // The pointer and a trailer opposite it turn with the heading below the circle, whose pictogram stays upright.
@@ -260,6 +268,8 @@ object LiveMapLayers {
         add(
             SymbolLayer(DENMS, DENMS).withProperties(
                 iconImage(get(LiveMapFeatures.ICON)),
+                staleOpacity,
+                textOpacity(switchCase(stale, literal(STALE_OPACITY), literal(1f))),
                 iconAllowOverlap(true),
                 iconIgnorePlacement(true),
                 textField(get(LiveMapFeatures.LABEL)),

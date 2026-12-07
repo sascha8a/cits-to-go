@@ -126,9 +126,11 @@
     <string name="cam_interval_stress_needs_debug_menu">Start sends %1$d ms instead. This range needs Debug enabled in the Settings.</string>
 
     <!-- Map -->
-    <string name="map_history_show">Show road side units heard before</string>
-    <string name="map_history_hide">Hide road side units heard before</string>
-    <string name="map_history_none">No road side units heard yet.</string>
+    <string name="map_history_show_all">Show all road side units</string>
+    <plurals name="map_history_show_recent">
+        <item quantity="one">Show only road side units heard in the last day</item>
+        <item quantity="other">Show only road side units heard in the last %d days</item>
+    </plurals>
     <plurals name="map_history_none_within_days">
         <item quantity="one">No road side units heard in the last day.</item>
         <item quantity="other">No road side units heard in the last %d days.</item>
@@ -136,7 +138,10 @@
     <string name="map_history_days_label">Road side units heard within</string>
     <string name="map_history_days_placeholder">All</string>
     <string name="map_history_days_suffix">days</string>
-    <string name="map_history_days_supporting">The history button on the map shows road side units and traffic lights heard within this many days. Empty or 0 shows all.</string>
+    <string name="map_history_days_supporting">The map shows road side units and traffic lights heard within this many days; the history button on the map shows all of them. Empty or 0 always shows all.</string>
+    <string name="map_stale_after_label">Stale after</string>
+    <string name="map_stale_after_suffix">s</string>
+    <string name="map_stale_after_supporting">While receiving, markers not heard within this time turn translucent. Vehicles disappear after %1$d× this time (%2$d–%3$d s).</string>
 
     <!-- Discovered Stations -->
     <string name="clear_stations_keep_road_side_units">This forgets the stored stations except the road side units the map shows from history. Packets received afterwards build a new table.</string>
@@ -290,4 +295,48 @@
     <string name="flash_device_placeholder">Choose a USB device</string>
     <string name="flash_board_untested">This board is untested. Flash it only if you can recover it with a computer.</string>
     <string name="flash_selected_content_description">Selected</string>
+
+    <string name="driver_title">Driver View</string>
+    <string name="driver_waiting_position">Waiting for a location fix…</string>
+    <string name="driver_no_approach">No signalised intersection ahead for %1$s.</string>
+    <string name="driver_no_signal">Intersection map received, but no current signal timing.</string>
+    <string name="driver_recenter">Follow my position</string>
+    <string name="driver_distance">%1$d m to the stop line</string>
+    <string name="driver_phase_red">Red</string>
+    <string name="driver_phase_red_amber">Red and amber</string>
+    <string name="driver_phase_green">Green</string>
+    <string name="driver_phase_amber">Amber</string>
+    <string name="driver_phase_flashing">Flashing</string>
+    <string name="driver_phase_dark">Signal off</string>
+    <string name="driver_phase_unknown">Unknown</string>
+    <string name="driver_green_in">Green in</string>
+    <string name="driver_red_in">Red in</string>
+    <string name="driver_timing_unknown">No timing</string>
+    <string name="driver_seconds">%1$d s</string>
+    <string name="driver_seconds_range">%1$d–%2$d s</string>
+    <string name="driver_seconds_at_least">at least %1$d s</string>
+    <string name="driver_seconds_at_least_short">≥ %1$d s</string>
+    <string name="driver_turn_straight">Straight</string>
+    <string name="driver_turn_left">Left</string>
+    <string name="driver_turn_right">Right</string>
+    <string name="driver_turn_uturn">U-turn</string>
+    <string name="driver_turn_other">Crossing</string>
+    <string name="settings_location_title">Location</string>
+    <string name="settings_location_subtitle">The position used by the map, the signal views, CAM and SREM.</string>
+    <string name="settings_smooth_position">Smooth position</string>
+    <string name="settings_smooth_position_description">Filter out GPS noise and jumps. Off uses each fix as the phone reports it.</string>
+    <string name="pipeline_section_position">Position</string>
+    <string name="pipeline_node_gnss">GNSS</string>
+    <string name="pipeline_gnss_idle">Idle</string>
+    <string name="pipeline_gnss_no_permission">No permission</string>
+    <string name="pipeline_gnss_location_off">Location off</string>
+    <string name="pipeline_gnss_searching">Searching</string>
+    <string name="pipeline_gnss_fixed">Fix</string>
+    <string name="pipeline_gnss_stale">Stale</string>
+    <string name="pipeline_gnss_accuracy">95 %% within %1$s m</string>
+    <string name="pipeline_gnss_no_fix">No position yet</string>
+    <string name="pipeline_gnss_satellites">Satellites: %1$d of %2$d</string>
+    <string name="pipeline_gnss_dual_frequency">dual frequency</string>
+    <string name="pipeline_gnss_smoothed">smoothed</string>
+    <string name="pipeline_gnss_raw">raw</string>
 </resources>
