@@ -31,11 +31,13 @@ internal fun Context.sourceLabel(source: SourceState, nowElapsedMs: Long = Syste
         is LinkState.Connected ->
             if (link.verified) getString(R.string.session_receiving, link.description)
             else getString(R.string.session_checking)
-        is LinkState.Retry -> getString(
-            R.string.session_retry, source.intent.mode.label,
-            ((link.giveUpAtElapsedMs - nowElapsedMs + 999) / 1000).coerceAtLeast(0).toInt(),
-            getString(link.cause.labelRes()),
-        )
+        is LinkState.Retry -> link.giveUpAtElapsedMs?.let { giveUpAt ->
+            getString(
+                R.string.session_retry, source.intent.mode.label,
+                ((giveUpAt - nowElapsedMs + 999) / 1000).coerceAtLeast(0).toInt(),
+                getString(link.cause.labelRes()),
+            )
+        } ?: getString(R.string.session_retry_no_limit, source.intent.mode.label, getString(link.cause.labelRes()))
         is LinkState.Failed -> getString(R.string.link_failed, getString(link.cause.labelRes()))
     }
     is SourceState.Replay -> getString(when (source.phase) {

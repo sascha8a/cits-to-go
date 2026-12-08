@@ -24,13 +24,46 @@ data class MqttSettingsEdit(
     val queueAgeSeconds: String,
 )
 
+data class ReconnectSettingsEdit(
+    val retryIntervalSeconds: String = "",
+    val giveUpSeconds: String = "",
+)
+
 data class SettingsEdit(
     val mqtt: MqttSettingsEdit,
     val vehicleProfile: SremProfile,
     val vehicleDimensions: VehicleDimensions?,
     val mapStationTimeoutSeconds: String,
     val mapHistoryDays: String,
+    val reconnect: ReconnectSettingsEdit = ReconnectSettingsEdit(),
 )
+
+/** How the receiver link is retried after it is lost. [giveUpSeconds] of 0 means never give up. */
+internal data class ReconnectSettings(
+    val retryIntervalSeconds: Int = DEFAULT_RETRY_INTERVAL_S,
+    val giveUpSeconds: Int = DEFAULT_GIVE_UP_S,
+) {
+    val retryIntervalMs: Long get() = retryIntervalSeconds * 1_000L
+    /** Null: never give up. */
+    val giveUpMs: Long? get() = if (giveUpSeconds == 0) null else giveUpSeconds * 1_000L
+
+    companion object {
+        const val DEFAULT_RETRY_INTERVAL_S = 1
+        const val DEFAULT_GIVE_UP_S = 30
+        /** Shorter periods can expire before a freshly plugged USB receiver has booted and been opened. */
+        const val MIN_GIVE_UP_S = 5
+
+        fun normalizeRetryInterval(seconds: Int): Int = seconds.coerceAtLeast(1)
+        fun normalizeGiveUp(seconds: Int): Int = if (seconds <= 0) 0 else seconds.coerceAtLeast(MIN_GIVE_UP_S)
+
+        /** Empty or non-numeric input keeps [current]. */
+        fun parseRetryInterval(text: String, current: Int): Int =
+            text.trim().toIntOrNull()?.let(::normalizeRetryInterval) ?: current
+
+        fun parseGiveUp(text: String, current: Int): Int =
+            text.trim().toIntOrNull()?.let(::normalizeGiveUp) ?: current
+    }
+}
 
 internal data class MqttSettings(
     val brokerUri: String = DEFAULT_URI,
@@ -160,6 +193,13 @@ internal class AppSettings(private val prefs: SharedPreferences) {
         enabled = mqttEnabled,
     )
 
+    fun reconnect(): ReconnectSettings = ReconnectSettings(
+        retryIntervalSeconds = ReconnectSettings.normalizeRetryInterval(
+            prefs.getInt(RECONNECT_RETRY_INTERVAL, ReconnectSettings.DEFAULT_RETRY_INTERVAL_S),
+        ),
+        giveUpSeconds = ReconnectSettings.normalizeGiveUp(prefs.getInt(RECONNECT_GIVE_UP, ReconnectSettings.DEFAULT_GIVE_UP_S)),
+    )
+
     private fun readNodeId(): String? = prefs.getString(NODE_ID, null)?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun generateNodeId(): String {
@@ -195,6 +235,10 @@ internal class AppSettings(private val prefs: SharedPreferences) {
             .putInt(VEHICLE_TYPE, edit.vehicleProfile.preferenceCode)
             .putInt(MAP_STATION_TIMEOUT, MapStationTimeout.parse(edit.mapStationTimeoutSeconds))
             .putInt(MAP_HISTORY_DAYS, MapHistoryDays.parse(edit.mapHistoryDays))
+        val current = reconnect()
+        editor
+            .putInt(RECONNECT_RETRY_INTERVAL, ReconnectSettings.parseRetryInterval(edit.reconnect.retryIntervalSeconds, current.retryIntervalSeconds))
+            .putInt(RECONNECT_GIVE_UP, ReconnectSettings.parseGiveUp(edit.reconnect.giveUpSeconds, current.giveUpSeconds))
         edit.vehicleDimensions?.let { dimensions ->
             val code = edit.vehicleProfile.preferenceCode
             editor.putDimensions(dimensions, "vehicle_length_dm_$code", "vehicle_width_dm_$code", "vehicle_trailer_$code")
@@ -275,5 +319,7 @@ internal class AppSettings(private val prefs: SharedPreferences) {
         private const val MAP_STATION_TIMEOUT = "map_station_timeout_s"
         private const val MAP_HISTORY_DAYS = "map_history_days"
         private const val CAM_INTERVAL = "cam_interval_ms"
+        private const val RECONNECT_RETRY_INTERVAL = "reconnect_retry_interval_s"
+        private const val RECONNECT_GIVE_UP = "reconnect_give_up_s"
     }
 }

@@ -50,6 +50,8 @@ internal class SettingsViewModel(
             displayAlwaysOn, batteryOptimizationIgnored, notifyStationDiscovery,
             notifyAppUpdate, autoConnectOnPlugin, autoRecordOnPlugin,
             AutoRecording.folderLabel(autoRecordFolderUri),
+            retryIntervalSeconds = retryIntervalSeconds,
+            giveUpSeconds = giveUpSeconds,
         )
     }
 }

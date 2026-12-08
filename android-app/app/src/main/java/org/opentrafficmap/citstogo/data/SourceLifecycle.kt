@@ -16,8 +16,8 @@ sealed interface LinkState : NodePhase {
     data class Connected(val attempt: Long, val description: String, val verified: Boolean = false) : LinkState {
         override val status get() = NodeStatus.Running
     }
-    /** An attempt failed and the link is polled again until [giveUpAtElapsedMs]. */
-    data class Retry(val cause: LinkFailure, val detail: String, val giveUpAtElapsedMs: Long) : LinkState {
+    /** An attempt failed and the link is polled again until [giveUpAtElapsedMs]; null means it keeps trying. */
+    data class Retry(val cause: LinkFailure, val detail: String, val giveUpAtElapsedMs: Long?) : LinkState {
         override val status get() = NodeStatus.Degraded
     }
     /** Gave up. The capture stays requested, so a plug-in or "Retry now" can resume it. */

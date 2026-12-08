@@ -326,8 +326,12 @@ internal class SessionEngine(
         sources.start(CaptureIntent(requestedConnectionMode, autoStarted))
         cancelAutoUnplugStop()
         requestedDeviceName = deviceName?.takeIf { it.isNotBlank() }
-        supervisor = LinkSupervisor(requestedConnectionMode, requestedDeviceName, autoStartedConnection,
-            SystemClock::elapsedRealtime)
+        val reconnect = settings.reconnect()
+        supervisor = LinkSupervisor(
+            requestedConnectionMode, requestedDeviceName, autoStartedConnection,
+            pollMs = reconnect.retryIntervalMs, giveUpMs = reconnect.giveUpMs,
+            clock = SystemClock::elapsedRealtime,
+        )
         lastFailureMessage = ""
         resources.clearConnectionFailed()
         mqtt = settings.mqtt()

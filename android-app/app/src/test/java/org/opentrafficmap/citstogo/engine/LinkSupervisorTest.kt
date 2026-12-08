@@ -385,4 +385,25 @@ class LinkSupervisorTest {
         assertFailed(LinkFailure.PermissionDenied, link.pollUntil(30_000, env))
         assertEquals(LinkAction.Open(null), link.on(LinkEvent.Resumed, LinkEnvironment()).action)
     }
+
+    @Test fun configuredIntervalAndPeriodReplaceTheDefaults() {
+        val link = LinkSupervisor(ConnectionMode.USB, null, pollMs = 5_000L, giveUpMs = 60_000L) { now }
+        val env = attached(stick())
+        assertEquals(5_000L, link.on(LinkEvent.Start, env).timerMs)
+        now += 59_000
+        assertEquals(LinkState.WaitingForDevice, link.on(LinkEvent.Timer, env).link)
+        now += 1_000
+        assertFailed(LinkFailure.NoDevice, link.on(LinkEvent.Timer, env))
+    }
+
+    @Test fun neverGivingUpKeepsRetryingWithoutADeadline() {
+        val link = LinkSupervisor(ConnectionMode.USB, null, giveUpMs = null) { now }
+        val env = attached(receiver())
+        link.on(LinkEvent.Start, env)
+        assertEquals(LinkState.Retry(LinkFailure.OpenDenied, "OpenDenied", null), link.fail(env, LinkFailure.OpenDenied).link)
+        now += 3_600_000
+        val step = link.on(LinkEvent.Timer, env)
+        assertEquals(LinkAction.Open("esp"), step.action)
+        assertEquals(1_000L, step.timerMs)
+    }
 }

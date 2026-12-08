@@ -6,6 +6,11 @@
     <string name="session_checking">Connected, checking receiver…</string>
     <string name="session_receiving">Receiving from %1$s</string>
     <string name="session_retry">Retrying %1$s (%2$d s left): %3$s</string>
+    <string name="reconnect_title">Reconnect</string>
+    <string name="reconnect_description">Seconds between retries and before giving up. 0 never gives up; short intervals use more battery.</string>
+    <string name="reconnect_retry_interval">Retry every (s)</string>
+    <string name="reconnect_give_up">Give up after (s)</string>
+    <string name="session_retry_no_limit">Retrying %1$s until it returns: %2$s</string>
     <string name="link_failed">Connection failed: %1$s</string>
     <string name="link_failed_title">CITS-to-go connection failed</string>
     <string name="link_failed_channel">Connection failures</string>

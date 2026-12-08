@@ -36,6 +36,8 @@ internal data class UiPreferences(
     val autoConnectOnPlugin: Boolean,
     val autoRecordOnPlugin: Boolean,
     val autoRecordFolderUri: String?,
+    val retryIntervalSeconds: Int,
+    val giveUpSeconds: Int,
 ) {
     /** The dimensions of the selected vehicle profile. */
     val selectedDimensions: VehicleDimensions get() = VehicleDimensions.of(vehicleProfile, vehicleDimensions)
@@ -75,6 +77,7 @@ internal class UiPreferencesStore(private val settings: AppSettings) {
 
     private fun read(): UiPreferences {
         val mqtt = settings.mqtt()
+        val reconnect = settings.reconnect()
         return UiPreferences(
             connectionMode = settings.connectionMode,
             replaySourceSelected = settings.replaySourceSelected,
@@ -99,6 +102,8 @@ internal class UiPreferencesStore(private val settings: AppSettings) {
             autoConnectOnPlugin = settings.autoConnectOnPlugin,
             autoRecordOnPlugin = settings.autoRecordOnPlugin,
             autoRecordFolderUri = settings.autoRecordFolder,
+            retryIntervalSeconds = reconnect.retryIntervalSeconds,
+            giveUpSeconds = reconnect.giveUpSeconds,
         )
     }
 }

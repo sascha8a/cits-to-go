@@ -54,8 +54,8 @@ internal data class LinkStep(
 
 /**
  * All policy of one requested receiver link: which device, when to prompt, when to retry and when to give up.
- * While no receiver is verified it polls every [POLL_MS]; after [GIVE_UP_MS] it stops and reports
- * [LinkState.Failed] until a plug-in, a resume or a retry re-arms it.
+ * While no receiver is verified it polls every [pollMs]; after [giveUpMs] it stops and reports
+ * [LinkState.Failed] until a plug-in, a resume or a retry re-arms it. A null [giveUpMs] never stops.
  *
  * A freshly plugged USB device gets [SETTLE_MS] to boot before it is opened. One that still drops off the bus
  * [MAX_RESETS] times in a row right after being opened is given up on until it has been quiet for [QUIET_MS].
@@ -66,6 +66,10 @@ internal class LinkSupervisor(
     private val requestedDevice: String?,
     /** Started by a plug-in, so even the devices present at the start have only just appeared. */
     private val automatic: Boolean = false,
+    /** Pause between attempts while no receiver is verified. */
+    private val pollMs: Long = POLL_MS,
+    /** Length of a retry window; null never gives up. */
+    private val giveUpMs: Long? = GIVE_UP_MS,
     private val clock: () -> Long,
 ) {
     private enum class Phase { Idle, Opening, Unverified, Verified, GaveUp }
@@ -76,7 +80,7 @@ internal class LinkSupervisor(
         private set
     private var boundIsPick = false
     /** End of the current retry window; null while verified. */
-    private var deadline: Long? = clock() + GIVE_UP_MS
+    private var deadline: Long? = newDeadline()
     private var cause = LinkFailure.NoDevice
     private var detail = ""
     private val prompted = mutableSetOf<String>()
@@ -185,7 +189,7 @@ internal class LinkSupervisor(
             return giveUp(close = "device detached")
         }
         phase = Phase.Idle
-        deadline = clock() + GIVE_UP_MS
+        deadline = newDeadline()
         cause = LinkFailure.NoDevice
         detail = "USB device detached"
         // Not evaluated yet: the platform may still list the device that just left.
@@ -216,7 +220,7 @@ internal class LinkSupervisor(
     private fun onFailure(failure: LinkFailure, message: String, env: LinkEnvironment): LinkStep {
         if (phase == Phase.GaveUp) return step()
         // A lost receiver gets a fresh window.
-        if (phase == Phase.Verified) deadline = clock() + GIVE_UP_MS
+        if (phase == Phase.Verified) deadline = newDeadline()
         phase = Phase.Idle
         cause = failure
         detail = message
@@ -241,7 +245,7 @@ internal class LinkSupervisor(
 
     private fun rearm(env: LinkEnvironment, reason: String): LinkStep {
         phase = Phase.Idle
-        deadline = clock() + GIVE_UP_MS
+        deadline = newDeadline()
         excluded.clear()
         noDataCount.clear()
         lastNote = null
@@ -330,7 +334,9 @@ internal class LinkSupervisor(
         )
     }
 
-    private fun retry() = LinkState.Retry(cause, detail, checkNotNull(deadline))
+    private fun retry() = LinkState.Retry(cause, detail, deadline)
+
+    private fun newDeadline(): Long? = giveUpMs?.let { clock() + it }
 
     private fun expired(): Boolean = deadline?.let { clock() >= it } == true
 
@@ -339,7 +345,7 @@ internal class LinkSupervisor(
         link: LinkState? = null,
         action: LinkAction? = null,
         note: String? = null,
-    ) = LinkStep(close, link, action, POLL_MS.takeIf { phase != Phase.Verified && phase != Phase.GaveUp }, note)
+    ) = LinkStep(close, link, action, pollMs.takeIf { phase != Phase.Verified && phase != Phase.GaveUp }, note)
 
     /** The poll repeats the same decision every second; only changes are logged. */
     private fun noteOnce(note: String): String? = note.takeIf { it != lastNote }?.also { lastNote = it }

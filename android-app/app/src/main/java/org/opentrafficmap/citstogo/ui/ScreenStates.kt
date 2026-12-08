@@ -5,6 +5,7 @@ import org.opentrafficmap.citstogo.ui.theme.ThemeMode
 import org.opentrafficmap.citstogo.ui.home.PacketSource
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
 import org.opentrafficmap.citstogo.data.SessionRuntime
+import org.opentrafficmap.citstogo.data.ReconnectSettings
 import org.opentrafficmap.citstogo.data.SettingsEdit
 import org.opentrafficmap.citstogo.data.SremState
 import org.opentrafficmap.citstogo.intersection.IntersectionSnapshot
@@ -99,6 +100,8 @@ internal data class SettingsUiState(
     val autoConnectOnPlugin: Boolean,
     val autoRecordOnPlugin: Boolean,
     val autoRecordFolderLabel: String,
+    val retryIntervalSeconds: Int = ReconnectSettings.DEFAULT_RETRY_INTERVAL_S,
+    val giveUpSeconds: Int = ReconnectSettings.DEFAULT_GIVE_UP_S,
 )
 
 internal sealed interface SettingsAction {

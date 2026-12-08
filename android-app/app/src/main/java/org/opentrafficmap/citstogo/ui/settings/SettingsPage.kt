@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
 import org.opentrafficmap.citstogo.data.MqttSettingsEdit
+import org.opentrafficmap.citstogo.data.ReconnectSettingsEdit
 import org.opentrafficmap.citstogo.data.SettingsEdit
 import org.opentrafficmap.citstogo.ui.SettingsAction
 import org.opentrafficmap.citstogo.ui.SettingsUiState
@@ -68,6 +69,10 @@ internal fun SettingsPage(
     var draftMapStationTimeoutSeconds by rememberSaveable(state.mapStationTimeoutSeconds) {
         mutableStateOf(state.mapStationTimeoutSeconds.toString())
     }
+    var draftRetryIntervalSeconds by rememberSaveable(state.retryIntervalSeconds) {
+        mutableStateOf(state.retryIntervalSeconds.toString())
+    }
+    var draftGiveUpSeconds by rememberSaveable(state.giveUpSeconds) { mutableStateOf(state.giveUpSeconds.toString()) }
     // "All days" is shown as an empty field.
     var draftMapHistoryDays by rememberSaveable(state.mapHistoryDays) {
         mutableStateOf(if (state.mapHistoryDays == MapHistoryDays.ALL) "" else state.mapHistoryDays.toString())
@@ -114,6 +119,13 @@ internal fun SettingsPage(
             bluetoothEnrollmentMessage = enrollment.message,
             bluetoothEnrollmentError = enrollment is EnrollmentState.Failed,
             onEnrollBluetooth = { onAction(SettingsAction.EnrollBluetooth) },
+        )
+
+        ReconnectCard(
+            retryIntervalSeconds = draftRetryIntervalSeconds,
+            onRetryIntervalSecondsChange = { draftRetryIntervalSeconds = it },
+            giveUpSeconds = draftGiveUpSeconds,
+            onGiveUpSecondsChange = { draftGiveUpSeconds = it },
         )
 
         ReceiverOnPluginCard(
@@ -169,6 +181,10 @@ internal fun SettingsPage(
                         vehicleDimensions = dimensions,
                         mapStationTimeoutSeconds = draftMapStationTimeoutSeconds,
                         mapHistoryDays = draftMapHistoryDays,
+                        reconnect = ReconnectSettingsEdit(
+                            retryIntervalSeconds = draftRetryIntervalSeconds,
+                            giveUpSeconds = draftGiveUpSeconds,
+                        ),
                     )),
                 )
             },

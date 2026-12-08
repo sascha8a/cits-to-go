@@ -25,6 +25,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +39,45 @@ import androidx.compose.ui.unit.sp
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.R
 import org.opentrafficmap.citstogo.ui.components.citsSwitchColors
+
+@Composable
+internal fun ReconnectCard(
+    retryIntervalSeconds: String,
+    onRetryIntervalSecondsChange: (String) -> Unit,
+    giveUpSeconds: String,
+    onGiveUpSecondsChange: (String) -> Unit,
+) {
+    SettingsSection(
+        leading = { SectionIcon(Icons.Rounded.Schedule, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer) },
+        title = stringResource(R.string.reconnect_title),
+        subtitle = stringResource(R.string.reconnect_description),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = retryIntervalSeconds,
+                onValueChange = onRetryIntervalSecondsChange,
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                label = { Text(stringResource(R.string.reconnect_retry_interval)) },
+                placeholder = { Text("1") },
+            )
+
+            OutlinedTextField(
+                value = giveUpSeconds,
+                onValueChange = onGiveUpSecondsChange,
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                label = { Text(stringResource(R.string.reconnect_give_up)) },
+                placeholder = { Text("30") },
+            )
+        }
+    }
+}
 
 @Composable
 internal fun MqttCard(
