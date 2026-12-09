@@ -9,15 +9,21 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
-data class FirmwareRelease(
-    val tag: String,
-    val firmwareName: String,
-    val firmwareUrl: String,
-    val firmwareSize: Long,
-    val checksumsUrl: String,
-)
+data class ReleaseAsset(val name: String, val url: String, val size: Long)
+
+/** A published release with the assets that can be downloaded from codeberg.org. */
+data class FirmwareRelease(val tag: String, val assets: Map<String, ReleaseAsset>) {
+    val manifest: ReleaseAsset? get() = assets[FirmwareCatalogs.MANIFEST_NAME]
+    val checksums: ReleaseAsset? get() = assets[CHECKSUMS_NAME]
+    val legacyFirmware: ReleaseAsset? get() = assets["CITS-to-go-firmware-v${tag.removePrefix("v")}.bin"]
+
+    companion object {
+        const val CHECKSUMS_NAME = "SHA256sum.txt"
+    }
+}
 
 object CodebergReleaseParser {
+    /** Releases that offer a firmware manifest, or the older firmware and checksum file pair. */
     fun parseReleases(json: String): List<FirmwareRelease> {
         val releases = JSONArray(json)
         val result = mutableListOf<FirmwareRelease>()
@@ -37,32 +43,20 @@ object CodebergReleaseParser {
     private fun buildRelease(release: org.json.JSONObject): FirmwareRelease? {
         val tag = release.optString("tag_name")
         if (tag.isBlank()) return null
-        val expectedFirmware = "CITS-to-go-firmware-v${tag.removePrefix("v")}.bin"
-        val assets = release.optJSONArray("assets") ?: return null
-        var firmwareName: String? = null
-        var firmwareUrl: String? = null
-        var firmwareSize = -1L
-        var checksumsUrl: String? = null
-        for (assetIndex in 0 until assets.length()) {
-            val asset = assets.getJSONObject(assetIndex)
-            val name = asset.optString("name")
-            val url = asset.optString("browser_download_url")
-            when (name) {
-                expectedFirmware -> {
-                    firmwareName = name
-                    firmwareUrl = url
-                    firmwareSize = asset.optLong("size", -1L)
+        val assetArray = release.optJSONArray("assets") ?: return null
+        val assets = buildMap {
+            for (assetIndex in 0 until assetArray.length()) {
+                val asset = assetArray.getJSONObject(assetIndex)
+                val name = asset.optString("name")
+                val url = asset.optString("browser_download_url")
+                if (name.isNotBlank() && isTrustedCodebergDownload(url)) {
+                    put(name, ReleaseAsset(name, url, asset.optLong("size", -1L)))
                 }
-                "SHA256sum.txt" -> checksumsUrl = url
             }
         }
-        return if (firmwareName != null && firmwareUrl != null && checksumsUrl != null &&
-            isTrustedCodebergDownload(firmwareUrl) && isTrustedCodebergDownload(checksumsUrl)
-        ) {
-            FirmwareRelease(tag, firmwareName, firmwareUrl, firmwareSize, checksumsUrl)
-        } else {
-            null
-        }
+        val parsed = FirmwareRelease(tag, assets)
+        val flashable = parsed.manifest != null || (parsed.legacyFirmware != null && parsed.checksums != null)
+        return parsed.takeIf { flashable }
     }
 
     fun expectedSha256(manifest: String, firmwareName: String): String? =
@@ -93,22 +87,31 @@ class CodebergReleaseClient {
         return releases
     }
 
+    /** The images a release offers. Only the selected release's manifest is fetched. */
+    fun loadCatalog(release: FirmwareRelease): FirmwareCatalog {
+        val manifest = release.manifest ?: return FirmwareCatalogs.legacy(release)
+        val json = download(manifest.url, MAX_MANIFEST_BYTES).toString(StandardCharsets.UTF_8)
+        return FirmwareCatalogs.fromManifest(release, json)
+    }
+
     fun downloadAndVerify(
-        release: FirmwareRelease,
+        image: FirmwareImage,
         onProgress: (Float) -> Unit = {},
         onStatus: (String) -> Unit = {},
     ): ByteArray {
-        if (release.firmwareSize !in 1..MAX_FIRMWARE_BYTES) {
+        if (image.size !in 1..MAX_FIRMWARE_BYTES) {
             throw IOException("Firmware artifact has an invalid size")
         }
-        onStatus("Downloading SHA256sum.txt…")
-        val manifest = download(release.checksumsUrl, MAX_CHECKSUM_BYTES)
-            .toString(StandardCharsets.UTF_8)
-        val expected = CodebergReleaseParser.expectedSha256(manifest, release.firmwareName)
-            ?: throw IOException("SHA256sum.txt does not contain ${release.firmwareName}")
-        onStatus("Downloading ${release.firmwareName} (${formatFirmwareSize(release.firmwareSize)})…")
-        val firmware = download(release.firmwareUrl, MAX_FIRMWARE_BYTES, onProgress)
-        if (firmware.size.toLong() != release.firmwareSize) {
+        val expected = image.sha256 ?: run {
+            onStatus("Downloading ${FirmwareRelease.CHECKSUMS_NAME}…")
+            val checksums = image.checksumsUrl ?: throw IOException("The release has no checksum for ${image.fileName}")
+            val text = download(checksums, MAX_CHECKSUM_BYTES).toString(StandardCharsets.UTF_8)
+            CodebergReleaseParser.expectedSha256(text, image.fileName)
+                ?: throw IOException("${FirmwareRelease.CHECKSUMS_NAME} does not contain ${image.fileName}")
+        }
+        onStatus("Downloading ${image.fileName} (${formatFirmwareSize(image.size)})…")
+        val firmware = download(image.url, MAX_FIRMWARE_BYTES, onProgress)
+        if (firmware.size.toLong() != image.size) {
             throw IOException("Firmware download size does not match the release")
         }
         onStatus("Verifying SHA-256 checksum…")
@@ -175,6 +178,7 @@ class CodebergReleaseClient {
         const val MAX_FIRMWARE_BYTES = 16L * 1024L * 1024L
         private const val MAX_RELEASE_JSON_BYTES = 2L * 1024L * 1024L
         private const val MAX_CHECKSUM_BYTES = 64L * 1024L
+        private const val MAX_MANIFEST_BYTES = 256L * 1024L
     }
 }
 

@@ -5,7 +5,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import kotlin.math.roundToLong
 import org.opentrafficmap.citstogo.R
+import org.opentrafficmap.citstogo.flashing.FirmwareBoard
+import org.opentrafficmap.citstogo.flashing.FirmwareImage
 import org.opentrafficmap.citstogo.flashing.FirmwareRelease
+import org.opentrafficmap.citstogo.flashing.FlashDevice
 
 enum class FirmwareFlashingPhase {
     LoadingRelease,
@@ -23,11 +26,21 @@ data class FirmwareFlashingState(
     val firmwareName: String? = null,
     val customFirmware: Boolean = false,
     val deviceName: String? = null,
+    /** Flashable USB devices; [deviceName] is the label of the selected one. */
+    val devices: List<FlashDevice> = emptyList(),
+    val selectedDeviceId: String? = null,
     val availableReleases: List<FirmwareRelease> = emptyList(),
+    val catalogLoading: Boolean = false,
+    val boards: List<FirmwareBoard> = emptyList(),
+    val selectedBoardId: String? = null,
+    /** The selected board's images; the firmware choice is only shown when there is more than one. */
+    val boardImages: List<FirmwareImage> = emptyList(),
+    val selectedImage: FirmwareImage? = null,
     val phase: FirmwareFlashingPhase = FirmwareFlashingPhase.LoadingRelease,
     val message: String = "Loading the list of firmware releases…",
     val progress: Float = 0f,
 ) {
+    val selectedBoard: FirmwareBoard? get() = boards.firstOrNull { it.id == selectedBoardId }
     val busy: Boolean get() = phase == FirmwareFlashingPhase.Downloading || phase == FirmwareFlashingPhase.Flashing
 
     companion object {

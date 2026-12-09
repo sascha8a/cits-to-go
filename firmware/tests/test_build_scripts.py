@@ -41,7 +41,8 @@ class BuildScripts(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        shutil.copytree(ROOT / 'scripts', self.root / 'scripts')
+        for name in ('scripts', 'boards', 'variants'):
+            shutil.copytree(ROOT / name, self.root / name)
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         for name in ('cargo', 'idf.py', 'esptool'):
@@ -80,8 +81,29 @@ class BuildScripts(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [['idf.py', [
             '-B', str(self.build), '-D', 'IDF_TARGET=esp32c5',
+            '-D', f'SDKCONFIG={self.build}/sdkconfig',
+            '-D', 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;boards/xiao-esp32c5.defaults',
             '-p', '/dev/port with spaces', '-b', '460800', 'flash']]])
         self.assertEqual((self.build / 'unrelated').read_text(), 'keep')
+
+    def test_board_selects_defaults_build_dir_and_image_name(self):
+        del self.env['CITS_BUILD_DIR']
+        self.env['CITS_BOARD'] = 'waveshare-c5-zero'
+        result = self.run_script('build.sh')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = [a for n, a in self.calls() if n == 'idf.py'][0]
+        build = self.root / 'build-waveshare-c5-zero'
+        self.assertEqual(args[args.index('-B') + 1], str(build))
+        self.assertIn('SDKCONFIG_DEFAULTS=sdkconfig.defaults;boards/waveshare-c5-zero.defaults', args)
+        self.assertTrue((self.root / 'dist/cits-to-go-firmware-rs-waveshare-c5-zero.bin').exists())
+
+    def test_unknown_board_fails_without_invoking_tools(self):
+        for board in ('nope', '../x', 'UPPER'):
+            self.env['CITS_BOARD'] = board
+            result = self.run_script('flash.sh', '/dev/ttyACM0')
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('xiao-esp32c5', result.stderr)
+        self.assertFalse(self.log.exists())
 
     def test_bad_flash_arguments_do_not_invoke_idf(self):
         for args in ((), ('port', 'bad'), ('port', '0'), ('port', '1', 'extra')):

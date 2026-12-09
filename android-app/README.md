@@ -17,9 +17,12 @@ The latest debug APK can be downloaded from the releases page:
 <https://codeberg.org/sascha8a/cits-to-go/releases>
 
 The app's **Flashing** navigation item looks up the Codeberg release whose tag
-matches the installed app version, verifies the merged ESP32-C5 firmware
-artifact against `SHA256sum.txt`, and flashes a connected XIAO ESP32-C5 over
-USB. A running receiver (USB or Bluetooth) is stopped automatically when you
+matches the installed app version and reads its `firmware-manifest.json`. Pick
+the **board** you are flashing (the app cannot detect it), and a firmware if the
+release offers several. The app verifies the image's SHA-256 from the manifest
+(older releases: `SHA256sum.txt`) and flashes the selected ESP32-C5 over USB.
+If several ESP32 devices are attached, choose the one to flash; nothing is
+picked for you. A running receiver (USB or Bluetooth) is stopped automatically when you
 pull the flash slider; connect the board directly to the Android USB
 host, and put the ESP32-C5 into boot mode: hold **BOOT** while connecting or
 resetting the board, and keep it held until flashing starts. Then pull the

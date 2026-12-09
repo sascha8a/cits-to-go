@@ -194,7 +194,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
                 device?.deviceName?.let(receiverAccess::onUsbDetached)
             }
             refreshDevices()
-            firmware.deviceChanged(connectedEsp32())
+            publishFirmwareDevices()
         }
     }
 
@@ -210,7 +210,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
             app.updateNotifier.check()
             handlePlugInLaunch(intent)
         }
-        firmware.deviceChanged(connectedEsp32())
+        publishFirmwareDevices()
         observePlatformState()
         // Built here, not inside composition, so every ViewModel exists while the Activity does.
         val models = CitsScreenModels(
@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         super.onNewIntent(intent)
         setIntent(intent)
         refreshDevices()
-        firmware.deviceChanged(connectedEsp32())
+        publishFirmwareDevices()
         handlePlugInLaunch(intent)
     }
 
@@ -234,7 +234,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
                 launch { shell.keepScreenOn.collect(::applyKeepScreenOn) }
                 launch {
                     connection.receiverBusy.collect { active ->
-                        if (!active) firmware.receiverStopped(connectedEsp32())?.let(::requestFlashPermission)
+                        if (!active) firmware.receiverStopped()?.let(::requestFlashPermission)
                     }
                 }
             }
@@ -308,20 +308,35 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
     }
 
     override fun requestFirmwareFlash() {
-        if (!usbReserved) firmware.requestFlash(connectedEsp32())?.let(::requestFlashPermission)
+        if (!usbReserved) firmware.requestFlash()?.let(::requestFlashPermission)
     }
 
     override fun refreshFirmwareDevice() {
         refreshDevices()
-        firmware.deviceChanged(connectedEsp32())
+        publishFirmwareDevices()
     }
 
     private fun requestFlashPermission(device: UsbDevice) {
         receiverAccess.requestUsbPermission(device, UsbAction.Flash)
     }
 
-    private fun connectedEsp32() = usbManager.deviceList.values
-        .filter { receiverPlatform.info(it).isEsp32 }.minByOrNull { it.deviceName }
+    /** Every attached device the flasher can write to. The user chooses between them; none is picked silently. */
+    private fun publishFirmwareDevices() {
+        val devices = usbManager.deviceList.values
+            .filter { receiverPlatform.info(it).isEsp32 }
+            .sortedBy { it.deviceName }
+        firmware.deviceChanged(devices, devices.associate { it.deviceName to flashDeviceLabel(it) })
+    }
+
+    /** Identical boards share a product name, so the label adds the USB path and, when readable, the serial. */
+    private fun flashDeviceLabel(device: UsbDevice): String {
+        val serial = if (usbManager.hasPermission(device)) runCatching { device.serialNumber }.getOrNull() else null
+        return listOfNotNull(
+            device.productName ?: "ESP32-C5",
+            device.deviceName,
+            serial?.takeIf { it.isNotBlank() },
+        ).joinToString(" · ")
+    }
 
     override fun chooseRecording() {
         createRecordingLauncher.launch(

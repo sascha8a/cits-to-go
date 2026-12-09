@@ -1,0 +1,10 @@
+# Waveshare ESP32-C5-Zero (4 MB flash). The 2 MiB app partition still fits.
+# CONFIG_ESPTOOLPY_FLASHSIZE_8MB is not set
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+# GPIO26 high selects the external IPEX antenna, low the onboard one.
+CONFIG_CITS_ANTENNA_SWITCH=y
+CONFIG_CITS_ANTENNA_SWITCH_GPIO=26
+CONFIG_CITS_ANTENNA_EXTERNAL=y
+# The only LED is a WS2812 on GPIO27, which a plain GPIO level cannot drive.
+# CONFIG_CITS_LED_ENABLED is not set

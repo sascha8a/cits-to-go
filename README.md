@@ -134,9 +134,10 @@ A detailed step-by-step how-to build this project can be found in the relevant f
 ## Build release artifacts locally
 
 The local release script tests the Android app, builds and verifies the signed
-production APK, builds a merged ESP32-C5 firmware image, and writes checksums.
-It reads the existing Android signing configuration from
-`android-app/.env.release` and requires Docker.
+production APK, builds a merged ESP32-C5 firmware image for every board in
+`firmware/images.json`, writes `firmware-manifest.json` (which the app reads to
+offer the images), and writes checksums. It reads the existing Android signing
+configuration from `android-app/.env.release` and requires Nix.
 
 Run it from the repository root with the provided Nix environment:
 
@@ -145,7 +146,12 @@ nix-shell android-app/shell.nix --run './scripts/build-release.sh'
 ```
 
 The upload-ready files are written to `dist/CITS-to-go-vX.Y.Z/`. You can also
-pass a different output directory as the first argument.
+pass a different output directory as the first argument. Upload every file,
+including `firmware-manifest.json`; without it the app only offers the XIAO image.
+
+Supported boards: Seeed XIAO ESP32-C5, Waveshare ESP32-C5-Zero, joy-it
+SBC-ESP32-C5 (untested) and the OpenTrafficMap receiver node (untested). See
+`firmware/README.md` to add one.
 
 ---
 

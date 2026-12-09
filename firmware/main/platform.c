@@ -30,6 +30,9 @@
 #ifndef CONFIG_CITS_LED_ACTIVE_LOW
 #define CONFIG_CITS_LED_ACTIVE_LOW 0
 #endif
+#ifndef CONFIG_CITS_ANTENNA_EXTERNAL
+#define CONFIG_CITS_ANTENNA_EXTERNAL 0
+#endif
 
 #define TAG "cits-rs"
 #define DECODED_MAX (32 + CONFIG_CITS_MAX_PACKET_BYTES + 4)
@@ -40,8 +43,11 @@
 #define CITS_EMIT_BLE_DROPPED 0x02u
 static TaskHandle_t executor_task, usb_reader_task, usb_writer_task;
 static QueueHandle_t usb_free, usb_capture, usb_control, radio_queue;
-static esp_timer_handle_t led_timer, stats_timer;
+static esp_timer_handle_t stats_timer;
+#if CONFIG_CITS_LED_ENABLED
+static esp_timer_handle_t led_timer;
 static _Atomic bool led_active;
+#endif
 static bool ble_discard;
 static _Atomic uint32_t usb_partial_drops;
 static _Atomic uint32_t usb_bytes_total;
@@ -61,6 +67,7 @@ void cits_platform_wake(void) { if (executor_task) xTaskNotifyGive(executor_task
 void cits_platform_wait(void) { (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY); }
 void cits_platform_input_consumed(void) { xTaskNotifyGive(usb_reader_task); }
 
+#if CONFIG_CITS_LED_ENABLED
 static void led_off(void *arg) {
     (void)arg;
     gpio_set_level(CONFIG_CITS_LED_GPIO, CONFIG_CITS_LED_ACTIVE_LOW ? 1 : 0);
@@ -77,6 +84,9 @@ void cits_platform_led(void) {
         atomic_store_explicit(&led_active, false, memory_order_release);
     }
 }
+#else
+void cits_platform_led(void) {}
+#endif
 
 static void statistics_tick(void *arg) {
     (void)arg;
@@ -261,11 +271,18 @@ static esp_err_t wifi_start(void) {
 int32_t cits_platform_start(void) {
     usb_serial_jtag_driver_config_t usb = { .rx_buffer_size = 1024, .tx_buffer_size = ENCODED_MAX };
     ESP_RETURN_ON_ERROR(usb_serial_jtag_driver_install(&usb), TAG, "USB");
+#if CONFIG_CITS_LED_ENABLED
     const gpio_config_t led = { .pin_bit_mask = 1ULL << CONFIG_CITS_LED_GPIO, .mode = GPIO_MODE_OUTPUT };
     ESP_RETURN_ON_ERROR(gpio_config(&led), TAG, "LED");
     led_off(NULL);
     const esp_timer_create_args_t timer = { .callback = led_off, .name = "cits-led" };
     ESP_RETURN_ON_ERROR(esp_timer_create(&timer, &led_timer), TAG, "timer");
+#endif
+#if CONFIG_CITS_ANTENNA_SWITCH
+    const gpio_config_t antenna = { .pin_bit_mask = 1ULL << CONFIG_CITS_ANTENNA_SWITCH_GPIO, .mode = GPIO_MODE_OUTPUT };
+    ESP_RETURN_ON_ERROR(gpio_config(&antenna), TAG, "antenna");
+    ESP_RETURN_ON_ERROR(gpio_set_level(CONFIG_CITS_ANTENNA_SWITCH_GPIO, CONFIG_CITS_ANTENNA_EXTERNAL ? 1 : 0), TAG, "antenna");
+#endif
     const esp_timer_create_args_t stats = { .callback = statistics_tick, .name = "cits-stats" };
     ESP_RETURN_ON_ERROR(esp_timer_create(&stats, &stats_timer), TAG, "stats timer");
     usb_free = xQueueCreate(USB_SLOTS, sizeof(uint8_t));

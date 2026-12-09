@@ -58,19 +58,49 @@ menu "CITS-to-go Configuration"
         range 1 1000
         default 100
 
+    config CITS_LED_ENABLED
+        bool "Pulse a plain GPIO LED for accepted packets"
+        default y
+        help
+            Disable on boards whose only LED is addressable (WS2812) and cannot
+            be driven by a single GPIO level.
+
     config CITS_LED_GPIO
         int "USER LED GPIO"
+        depends on CITS_LED_ENABLED
         default 27
         help
             Seeed Studio XIAO ESP32-C5 USER LED is connected to GPIO27.
 
     config CITS_LED_ACTIVE_LOW
         bool "USER LED is active low"
+        depends on CITS_LED_ENABLED
         default y
 
     config CITS_LED_PULSE_MS
         int "Accepted packet LED pulse in milliseconds"
+        depends on CITS_LED_ENABLED
         range 1 1000
         default 35
+
+    config CITS_ANTENNA_SWITCH
+        bool "Board has an onboard/external antenna switch"
+        default n
+        help
+            The XIAO ESP32-C5 has no antenna switch.
+
+    config CITS_ANTENNA_SWITCH_GPIO
+        int "Antenna switch GPIO"
+        depends on CITS_ANTENNA_SWITCH
+        range 0 28
+        default 26
+
+    config CITS_ANTENNA_EXTERNAL
+        bool "Select the external antenna"
+        depends on CITS_ANTENNA_SWITCH
+        default y
+        help
+            Drives the switch GPIO high for the external antenna, low for the
+            onboard one.
 
 endmenu

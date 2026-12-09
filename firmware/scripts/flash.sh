@@ -16,7 +16,7 @@ if [[ ! "$baud" =~ ^[1-9][0-9]*$ ]]; then
   exit 2
 fi
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-build_dir="${CITS_BUILD_DIR:-build}"
+source scripts/board.sh
 # No erase-flash and no merged image: leave the NVS partition untouched.
 # Explicit target selection supports flashing directly from a fresh checkout.
-exec idf.py -B "$build_dir" -D IDF_TARGET=esp32c5 -p "$port" -b "$baud" flash
+exec idf.py "${idf_args[@]}" -p "$port" -b "$baud" flash

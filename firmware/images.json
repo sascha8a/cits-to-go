@@ -1,0 +1,37 @@
+{
+  "boards": [
+    {
+      "id": "xiao-esp32c5",
+      "name": "Seeed Studio XIAO ESP32-C5",
+      "note": "",
+      "experimental": false
+    },
+    {
+      "id": "waveshare-c5-zero",
+      "name": "Waveshare ESP32-C5-Zero",
+      "note": "Uses the external IPEX antenna. Connect an antenna before use.",
+      "experimental": false
+    },
+    {
+      "id": "joyit-sbc-esp32c5",
+      "name": "joy-it SBC-ESP32-C5",
+      "note": "Connect the USB-C port labelled USB, not the one labelled UART.",
+      "experimental": true
+    },
+    {
+      "id": "otm-i5r-r1",
+      "name": "OpenTrafficMap receiver node",
+      "note": "Connect the ESP32's internal USB-C port, not the CH343 serial one.",
+      "experimental": true
+    }
+  ],
+  "firmwares": [
+    {
+      "id": "cits-to-go",
+      "name": "CITS-to-go",
+      "description": "Standard receiver firmware for the CITS-to-go app.",
+      "boards": ["xiao-esp32c5", "waveshare-c5-zero", "joyit-sbc-esp32c5", "otm-i5r-r1"],
+      "sdkconfig": null
+    }
+  ]
+}

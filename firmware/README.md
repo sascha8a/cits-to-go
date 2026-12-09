@@ -157,6 +157,31 @@ padding over the NVS area, so use USB enrollment again afterward. The custom
 2 MiB application partition retains the original NVS and PHY offsets. Fatal NVS
 initialization errors retain the original erase-and-reinitialize recovery behavior.
 
+## Boards and variants
+
+`images.json` lists the boards and firmwares a release contains. A board is a
+`boards/<id>.defaults` sdkconfig fragment (flash size, LED, antenna switch) on
+top of `sdkconfig.defaults`. Select one for local builds with `CITS_BOARD`
+(default `xiao-esp32c5`); each board gets its own `build-<board>` directory and
+sdkconfig:
+
+| `CITS_BOARD` | Board | Differences | Status |
+|---|---|---|---|
+| `xiao-esp32c5` | Seeed XIAO ESP32-C5 | none | tested |
+| `waveshare-c5-zero` | Waveshare ESP32-C5-Zero | 4 MB flash, external antenna on GPIO26, no LED | tested by the PR #37 author |
+| `joyit-sbc-esp32c5` | joy-it SBC-ESP32-C5 | 4 MB flash, no LED (WS2812) | untested |
+| `otm-i5r-r1` | OpenTrafficMap receiver node | no LED (WS2812-type chain) | untested |
+
+```sh
+CITS_BOARD=waveshare-c5-zero scripts/build.sh
+CITS_BOARD=waveshare-c5-zero scripts/flash.sh /dev/ttyACM0
+```
+
+A special-feature firmware is an sdkconfig fragment in `variants/<name>.defaults`
+plus a `firmwares` entry in `images.json`; build it locally with
+`CITS_VARIANT=<name>`. `scripts/build_images.py --version X --out DIR` builds
+every image and writes `firmware-manifest.json` (used by the release script).
+
 ## Feature parity
 
 | Existing feature | Rust implementation |

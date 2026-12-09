@@ -42,6 +42,7 @@ fi
 RELEASE_DIR="${1:-$REPO_ROOT/dist/CITS-to-go-v$APP_VERSION}"
 APK_NAME="CITS-to-go-v$APP_VERSION.apk"
 FIRMWARE_NAME="CITS-to-go-firmware-v$APP_VERSION.bin"
+MANIFEST_NAME="firmware-manifest.json"
 mkdir -p "$RELEASE_DIR"
 RELEASE_DIR="$(cd -- "$RELEASE_DIR" && pwd)"
 
@@ -65,23 +66,24 @@ echo "Building and testing Android v$APP_VERSION"
   "
 )
 
-echo "Building merged ESP32-C5 firmware"
+echo "Building merged ESP32-C5 firmware images"
 (
   cd "$FIRMWARE_DIR"
-  rm -rf build-release
-  nix develop --command bash -c "if grep -qx 'CONFIG_IDF_TARGET=\"esp32c5\"' sdkconfig 2>/dev/null; then idf.py -B build-release build; else idf.py -B build-release set-target esp32c5 build; fi && cd build-release && esptool --chip esp32c5 merge-bin --format raw -o \"$RELEASE_DIR/$FIRMWARE_NAME\" @flash_args"
+  nix develop --command python3 scripts/build_images.py --version "$APP_VERSION" --out "$RELEASE_DIR"
 )
 
-if [[ ! -s "$RELEASE_DIR/$FIRMWARE_NAME" ]]; then
-  echo "Merged firmware was not generated" >&2
-  exit 1
-fi
+for required in "$FIRMWARE_NAME" "$MANIFEST_NAME"; do
+  if [[ ! -s "$RELEASE_DIR/$required" ]]; then
+    echo "Release artifact was not generated: $required" >&2
+    exit 1
+  fi
+done
 
 (
   cd "$RELEASE_DIR"
-  sha256sum "$APK_NAME" "$FIRMWARE_NAME" > SHA256sum.txt
+  sha256sum "$APK_NAME" CITS-to-go-firmware-*.bin "$MANIFEST_NAME" > SHA256sum.txt
 )
 
 echo
 echo "Release artifacts are ready in: $RELEASE_DIR"
-printf '  %s\n' "$APK_NAME" "$FIRMWARE_NAME" "SHA256sum.txt"
+(cd "$RELEASE_DIR" && printf '  %s\n' *)

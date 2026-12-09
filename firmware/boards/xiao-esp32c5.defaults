@@ -1,0 +1,2 @@
+# Seeed Studio XIAO ESP32-C5: the base sdkconfig.defaults already describes it
+# (8 MB flash, USER LED on GPIO27).

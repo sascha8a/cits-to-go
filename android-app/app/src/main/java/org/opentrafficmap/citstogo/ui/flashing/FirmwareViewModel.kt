@@ -33,9 +33,14 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
         get() = mutableState.value
         set(value) { mutableState.value = value }
     private var firmwareRelease: FirmwareRelease? = null
+    private var catalog: FirmwareCatalog? = null
+    private var catalogJob: Job? = null
     private var customFirmwareUri: Uri? = null
     private var releaseLookupRunning = false
-    private var attachedDevice: UsbDevice? = null
+    private var attachedDevices: List<UsbDevice> = emptyList()
+    private val selectedDevice: UsbDevice?
+        get() = attachedDevices.firstOrNull { it.deviceName == flashingState.selectedDeviceId }
+    private val hasFirmware get() = flashingState.selectedImage != null || customFirmwareUri != null
     private sealed interface UsbHandoff {
         val deviceName: String
         data class StoppingCapture(override val deviceName: String) : UsbHandoff
@@ -49,14 +54,21 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onMain(block: () -> Unit) { viewModelScope.launch { block() } }
 
-    /** Returns the device needing a platform grant; otherwise the workflow continues internally. */
-    fun requestFlash(device: UsbDevice?): UsbDevice? {
-        if (usbReserved || firmwareRelease == null && customFirmwareUri == null) return null
+    /** Flashes the selected device. Returns it when it needs a platform grant; otherwise the workflow continues internally. */
+    fun requestFlash(): UsbDevice? {
+        if (usbReserved || !hasFirmware) return null
+        val device = selectedDevice
         if (device == null) {
-            logFlash(ActivityLevel.ERROR, "Cannot flash: no ESP32-C5 is connected.")
-            deviceChanged(null)
+            logFlash(
+                ActivityLevel.ERROR,
+                if (attachedDevices.size > 1) "Cannot flash: choose which ESP32-C5 to flash." else "Cannot flash: no ESP32-C5 is connected.",
+            )
             return null
         }
+        return proceed(device)
+    }
+
+    private fun proceed(device: UsbDevice): UsbDevice? {
         val runtime = sessions.state.value.runtime
         if (runtime.receiverBusy) {
             handoff = UsbHandoff.StoppingCapture(device.deviceName)
@@ -78,22 +90,24 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
         return device
     }
 
-    fun receiverStopped(device: UsbDevice?): UsbDevice? {
+    fun receiverStopped(): UsbDevice? {
         val expected = handoff as? UsbHandoff.StoppingCapture ?: return null
         if (sessions.state.value.runtime.receiverBusy) return null
         handoff = null
         stopTimeout?.cancel()
-        if (device?.deviceName != expected.deviceName) {
+        // Never redirect to another board: the one the user chose must still be attached.
+        val device = attachedDevices.firstOrNull { it.deviceName == expected.deviceName }
+        if (device == null) {
             fail("Receiver disconnected before flashing.")
             return null
         }
-        return requestFlash(device)
+        return proceed(device)
     }
 
     fun permissionGranted(device: UsbDevice): UsbDevice? {
         if (handoff != UsbHandoff.AwaitingPermission(device.deviceName)) return null
         handoff = null
-        return requestFlash(device)
+        return proceed(device)
     }
 
     fun permissionFailed(reason: String) {
@@ -110,19 +124,78 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
     fun selectFirmwareRelease(release: FirmwareRelease) {
         if (usbReserved || flashingState.customFirmware) return
         firmwareRelease = release
+        catalog = null
+        catalogJob?.cancel()
         flashingState = flashingState.copy(
             releaseTag = release.tag,
-            firmwareName = release.firmwareName,
+            firmwareName = null,
             customFirmware = false,
+            catalogLoading = true,
+            boards = emptyList(),
+            boardImages = emptyList(),
+            selectedImage = null,
             phase = FirmwareFlashingPhase.WaitingForDevice,
-            message = "Firmware release selected. Connect an ESP32-C5 over USB.",
+            message = "Loading the firmware list for ${release.tag}…",
             progress = 0f,
         )
-        logFlash(
-            ActivityLevel.INFO,
-            "Selected release ${release.tag}: ${release.firmwareName} " +
-                "(${formatFirmwareSize(release.firmwareSize)}).",
+        logFlash(ActivityLevel.INFO, "Selected release ${release.tag}.")
+        catalogJob = viewModelScope.launch(Dispatchers.IO) {
+            runCatching { CodebergReleaseClient().loadCatalog(release) }
+                .onSuccess { loaded -> onMain { if (firmwareRelease?.tag == release.tag) applyCatalog(loaded) } }
+                .onFailure { error ->
+                    onMain {
+                        if (firmwareRelease?.tag != release.tag) return@onMain
+                        val reason = error.message ?: "Unable to load the firmware list"
+                        flashingState = flashingState.copy(
+                            catalogLoading = false,
+                            phase = FirmwareFlashingPhase.Error,
+                            message = reason,
+                        )
+                        logFlash(ActivityLevel.ERROR, reason)
+                    }
+                }
+        }
+    }
+
+    private fun applyCatalog(loaded: FirmwareCatalog) {
+        catalog = loaded
+        val board = FirmwareSelection.board(loaded.boards, flashingState.selectedBoardId)
+        flashingState = flashingState.copy(catalogLoading = false, boards = loaded.boards)
+        logFlash(ActivityLevel.INFO, "Release offers ${loaded.images.size} firmware image(s) for ${loaded.boards.size} board(s).")
+        applyBoard(board)
+    }
+
+    fun selectBoard(boardId: String) {
+        val loaded = catalog ?: return
+        if (usbReserved || flashingState.customFirmware) return
+        applyBoard(loaded.boards.firstOrNull { it.id == boardId } ?: return)
+    }
+
+    private fun applyBoard(board: FirmwareBoard?) {
+        val images = board?.let { catalog?.imagesFor(it.id) }.orEmpty()
+        val image = FirmwareSelection.image(images, flashingState.selectedImage?.firmwareId)
+        flashingState = flashingState.copy(
+            selectedBoardId = board?.id,
+            boardImages = images,
+            selectedImage = image,
+            firmwareName = image?.fileName,
+            phase = FirmwareFlashingPhase.WaitingForDevice,
+            progress = 0f,
         )
+        if (board != null) {
+            logFlash(
+                ActivityLevel.INFO,
+                "Board: ${board.name}." + if (board.experimental) " This board is untested." else "",
+            )
+        }
+        updateFlashingDeviceState()
+    }
+
+    fun selectFirmwareImage(firmwareId: String) {
+        if (usbReserved || flashingState.customFirmware) return
+        val image = flashingState.boardImages.firstOrNull { it.firmwareId == firmwareId } ?: return
+        flashingState = flashingState.copy(selectedImage = image, firmwareName = image.fileName)
+        logFlash(ActivityLevel.INFO, "Firmware: ${image.firmwareName} (${formatFirmwareSize(image.size)}).")
         updateFlashingDeviceState()
     }
 
@@ -148,6 +221,7 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
                         releaseLookupRunning = false
                         if (firmwareRelease != null && releases.none { it.tag == firmwareRelease?.tag }) {
                             firmwareRelease = null
+                            catalog = null
                         }
                         flashingState = flashingState.copy(availableReleases = releases)
                         logFlash(ActivityLevel.INFO, "Found ${releases.size} firmware release(s).")
@@ -191,26 +265,47 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
         selectFirmwareRelease(chosen)
     }
 
-    fun deviceChanged(device: UsbDevice?) {
-        attachedDevice = device
+    /** The flashable devices currently attached, as listed by the Activity. */
+    fun deviceChanged(devices: List<UsbDevice>, labels: Map<String, String>) {
+        attachedDevices = devices
+        val flashDevices = devices.map { FlashDevice(it.deviceName, labels[it.deviceName] ?: it.deviceName) }
+        val selected = FirmwareSelection.device(flashDevices, flashingState.selectedDeviceId)
+        flashingState = flashingState.copy(devices = flashDevices, selectedDeviceId = selected?.id)
+        updateFlashingDeviceState()
+    }
+
+    fun selectDevice(id: String) {
+        if (usbReserved || flashingState.devices.none { it.id == id }) return
+        flashingState = flashingState.copy(selectedDeviceId = id)
         updateFlashingDeviceState()
     }
 
     private fun updateFlashingDeviceState() {
-        if (usbReserved || (firmwareRelease == null && customFirmwareUri == null)) return
-        val device = attachedDevice
+        if (usbReserved) return
         val previousDeviceName = flashingState.deviceName
-        val sourceMessage = if (customFirmwareUri != null) {
-            "Custom firmware selected. Connect an ESP32-C5 over USB."
-        } else {
-            "Firmware release selected. Connect an ESP32-C5 over USB."
+        val deviceName = flashingState.devices.firstOrNull { it.id == flashingState.selectedDeviceId }?.label
+        if (!hasFirmware) {
+            // Nothing to flash yet; only a loaded release that still needs a board choice says so.
+            if (catalog != null) {
+                flashingState = flashingState.copy(
+                    deviceName = deviceName,
+                    phase = FirmwareFlashingPhase.WaitingForDevice,
+                    message = "Choose the board you want to flash.",
+                    progress = 0f,
+                )
+            }
+            return
         }
-        val deviceName = device?.let { it.productName ?: it.deviceName }
-        flashingState = if (device == null) {
+        val waiting = when {
+            flashingState.devices.size > 1 -> "Several ESP32 devices are connected. Choose the one to flash."
+            customFirmwareUri != null -> "Custom firmware selected. Connect an ESP32-C5 over USB."
+            else -> "Firmware selected. Connect an ESP32-C5 over USB."
+        }
+        flashingState = if (deviceName == null) {
             flashingState.copy(
                 deviceName = null,
                 phase = FirmwareFlashingPhase.WaitingForDevice,
-                message = sourceMessage,
+                message = waiting,
                 progress = 0f,
             )
         } else {
@@ -222,19 +317,19 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         when {
-            device == null && previousDeviceName != null ->
+            deviceName == null && previousDeviceName != null ->
                 logFlash(ActivityLevel.WARN, "ESP32-C5 disconnected. Reconnect it over USB.")
-            device != null && previousDeviceName == null ->
+            deviceName != null && previousDeviceName == null ->
                 logFlash(ActivityLevel.INFO, "ESP32-C5 detected: $deviceName.")
-            device != null && previousDeviceName != null && previousDeviceName != deviceName ->
+            deviceName != null && previousDeviceName != null && previousDeviceName != deviceName ->
                 logFlash(ActivityLevel.INFO, "ESP32-C5 changed to: $deviceName.")
         }
     }
 
     private fun startFirmwareFlash(device: UsbDevice) {
         val customUri = customFirmwareUri
-        val release = firmwareRelease
-        if (customUri == null && release == null) return
+        val image = flashingState.selectedImage
+        if (customUri == null && image == null) return
         if (flashingState.busy) return
         stopTimeout?.cancel()
         flashingState = flashingState.copy(
@@ -242,7 +337,7 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
             message = if (customUri != null) {
                 "Reading ${flashingState.firmwareName ?: "custom firmware"}…"
             } else {
-                "Downloading and verifying ${release!!.firmwareName}…"
+                "Downloading and verifying ${image!!.fileName}…"
             },
             progress = 0f,
         )
@@ -251,7 +346,7 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
             if (customUri != null) {
                 "Reading custom firmware file ${flashingState.firmwareName ?: "firmware.bin"}…"
             } else {
-                "Preparing to download ${release!!.firmwareName}…"
+                "Preparing to download ${image!!.fileName}…"
             },
         )
         viewModelScope.launch(Dispatchers.IO) {
@@ -270,7 +365,7 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
                     } ?: throw java.io.IOException("Unable to open the custom firmware file")
                 } else {
                     CodebergReleaseClient().downloadAndVerify(
-                        release = release!!,
+                        image = image!!,
                         onProgress = { progress ->
                             val percent = (progress * 100).toInt().coerceIn(0, 100)
                             onMain {
@@ -345,6 +440,7 @@ class FirmwareViewModel(app: Application) : AndroidViewModel(app) {
             releaseTag = null,
             firmwareName = name,
             customFirmware = true,
+            selectedImage = null,
             phase = FirmwareFlashingPhase.WaitingForDevice,
             message = "Custom firmware selected. Connect an ESP32-C5 over USB.",
             progress = 0f,

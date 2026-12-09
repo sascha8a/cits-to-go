@@ -17,6 +17,8 @@ import androidx.compose.ui.test.swipe
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import org.opentrafficmap.citstogo.flashing.FirmwareBoard
+import org.opentrafficmap.citstogo.flashing.FlashDevice
 import org.opentrafficmap.citstogo.ui.flashing.FlashingPage
 
 /** Covers the auto-stop flow: the running-receiver hint and the un-gated flash slider. */
@@ -108,5 +110,24 @@ class FlashingPageUiTest {
         compose.onNodeWithText("Could not stop the receiver. Stop it on the Home page and retry.")
             .assertIsDisplayed()
         compose.onNodeWithText(runningHint).assertDoesNotExist()
+    }
+
+    @Test
+    fun boardAndDeviceChoicesAreShownAndNoSliderUntilReady() {
+        flashingPage(
+            state = flashingState(
+                phase = FirmwareFlashingPhase.WaitingForDevice,
+                message = "Choose the board you want to flash.",
+                deviceName = null,
+            ).copy(
+                boards = listOf(FirmwareBoard("a", "Board A"), FirmwareBoard("b", "Board B", experimental = true)),
+                devices = listOf(FlashDevice("/dev/1", "One"), FlashDevice("/dev/2", "Two")),
+            ),
+            bridgeRunning = false,
+        )
+
+        compose.onNodeWithTag("flash_board_dropdown").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("flash_device_dropdown").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("flash_receiver_slider").assertDoesNotExist()
     }
 }

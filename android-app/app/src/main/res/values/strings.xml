@@ -283,4 +283,11 @@
     <string name="pipeline_micros">%1$s µs</string>
     <string name="pipeline_millis">%1$s ms</string>
     <string name="pipeline_no_value">—</string>
+    <string name="flash_board_label">Board</string>
+    <string name="flash_board_placeholder">Choose a board</string>
+    <string name="flash_firmware_label">Firmware</string>
+    <string name="flash_device_label">USB device</string>
+    <string name="flash_device_placeholder">Choose a USB device</string>
+    <string name="flash_board_untested">This board is untested. Flash it only if you can recover it with a computer.</string>
+    <string name="flash_selected_content_description">Selected</string>
 </resources>

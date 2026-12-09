@@ -1,0 +1,3 @@
+# OpenTrafficMap receiver node (ESP32-C5-WROOM-1-N8R8 or N16R8): 8 MB base config.
+# Its status LEDs are an addressable SK6805 chain, not a plain GPIO LED.
+# CONFIG_CITS_LED_ENABLED is not set

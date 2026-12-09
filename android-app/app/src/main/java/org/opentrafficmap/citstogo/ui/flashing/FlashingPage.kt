@@ -39,10 +39,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import org.opentrafficmap.citstogo.R
+import org.opentrafficmap.citstogo.flashing.FirmwareBoard
 import org.opentrafficmap.citstogo.flashing.FirmwareFlashLog
+import org.opentrafficmap.citstogo.flashing.FirmwareImage
+import org.opentrafficmap.citstogo.flashing.FlashDevice
 import org.opentrafficmap.citstogo.flashing.FirmwareFlashLogEntry
 import org.opentrafficmap.citstogo.flashing.FirmwareRelease
-import org.opentrafficmap.citstogo.flashing.formatFirmwareSize
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.ui.FirmwareFlashingPhase
 import org.opentrafficmap.citstogo.ui.FirmwareFlashingState
@@ -57,6 +61,9 @@ fun FlashingPage(
     bridgeRunning: Boolean,
     onRetryRelease: () -> Unit,
     onSelectRelease: (FirmwareRelease) -> Unit,
+    onSelectBoard: (String) -> Unit = {},
+    onSelectFirmware: (String) -> Unit = {},
+    onSelectDevice: (String) -> Unit = {},
     onChooseCustomFirmware: () -> Unit,
     onUseReleaseFirmware: () -> Unit,
     onFlash: () -> Unit,
@@ -78,6 +85,54 @@ fun FlashingPage(
                 enabled = !state.busy,
                 onSelect = onSelectRelease,
                 onRefresh = onRetryRelease,
+            )
+        }
+        if (!state.customFirmware && state.boards.isNotEmpty()) {
+            ChoiceDropdown(
+                title = stringResource(R.string.flash_board_label),
+                items = state.boards,
+                selected = state.selectedBoard,
+                itemText = FirmwareBoard::name,
+                placeholder = stringResource(R.string.flash_board_placeholder),
+                enabled = !state.busy,
+                onSelect = { onSelectBoard(it.id) },
+                modifier = Modifier.testTag("flash_board_dropdown"),
+            )
+            state.selectedBoard?.let { board ->
+                if (board.note.isNotBlank()) {
+                    Text(board.note, style = MaterialTheme.typography.bodySmall)
+                }
+                if (board.experimental) {
+                    Text(
+                        stringResource(R.string.flash_board_untested),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            if (state.boardImages.size > 1) {
+                ChoiceDropdown(
+                    title = stringResource(R.string.flash_firmware_label),
+                    items = state.boardImages,
+                    selected = state.selectedImage,
+                    itemText = FirmwareImage::firmwareName,
+                    placeholder = stringResource(R.string.flash_firmware_label),
+                    enabled = !state.busy,
+                    onSelect = { onSelectFirmware(it.firmwareId) },
+                    supporting = state.selectedImage?.description?.takeIf { it.isNotBlank() },
+                )
+            }
+        }
+        if (state.devices.size > 1) {
+            ChoiceDropdown(
+                title = stringResource(R.string.flash_device_label),
+                items = state.devices,
+                selected = state.devices.firstOrNull { it.id == state.selectedDeviceId },
+                itemText = FlashDevice::label,
+                placeholder = stringResource(R.string.flash_device_placeholder),
+                enabled = !state.busy,
+                onSelect = { onSelectDevice(it.id) },
+                modifier = Modifier.testTag("flash_device_dropdown"),
             )
         }
         FlashingDetail("App version", state.appVersion)
@@ -146,8 +201,9 @@ fun FlashingPage(
     if (state.phase == FirmwareFlashingPhase.Ready ||
         (state.phase == FirmwareFlashingPhase.Error && state.firmwareName != null && state.deviceName != null)
     ) {
-        var position by rememberSaveable(state.deviceName, state.message) { mutableStateOf(0f) }
-        var submitted by rememberSaveable(state.deviceName, state.message) { mutableStateOf(false) }
+        val selectionKey = listOf(state.deviceName, state.message, state.selectedImage?.fileName)
+        var position by rememberSaveable(selectionKey) { mutableStateOf(0f) }
+        var submitted by rememberSaveable(selectionKey) { mutableStateOf(false) }
         Text(
             "Put the ESP32-C5 into boot mode before flashing: hold the BOOT button while connecting or resetting the board, and keep it held until flashing starts. Keep USB connected until verification finishes.",
             style = MaterialTheme.typography.bodySmall,
@@ -191,11 +247,47 @@ private fun FirmwareReleaseDropdown(
     onSelect: (FirmwareRelease) -> Unit,
     onRefresh: () -> Unit,
 ) {
+    ChoiceDropdown(
+        title = "Firmware release",
+        items = releases,
+        selected = releases.firstOrNull { it.tag == selectedTag },
+        itemText = FirmwareRelease::tag,
+        placeholder = when {
+            loading && releases.isEmpty() -> "Loading releases…"
+            releases.isEmpty() -> "No releases available"
+            else -> "Select a release"
+        },
+        enabled = enabled,
+        onSelect = onSelect,
+        fieldLabel = "Version",
+        trailing = {
+            IconButton(onClick = onRefresh, enabled = !loading) {
+                Icon(Icons.Rounded.Refresh, contentDescription = "Reload release list")
+            }
+        },
+    )
+}
+
+/** A read-only dropdown over [items]; [placeholder] shows while nothing is selected. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> ChoiceDropdown(
+    title: String,
+    items: List<T>,
+    selected: T?,
+    itemText: (T) -> String,
+    placeholder: String,
+    enabled: Boolean,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    fieldLabel: String = title,
+    supporting: String? = null,
+    trailing: @Composable (() -> Unit)? = null,
+) {
     var expanded by remember { mutableStateOf(false) }
-    val selected = releases.firstOrNull { it.tag == selectedTag }
-    val selectable = enabled && releases.isNotEmpty()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Firmware release", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+    val selectable = enabled && items.isNotEmpty()
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ExposedDropdownMenuBox(
                 expanded = expanded && selectable,
@@ -203,42 +295,35 @@ private fun FirmwareReleaseDropdown(
                 modifier = Modifier.weight(1f),
             ) {
                 OutlinedTextField(
-                    value = when {
-                        selected != null -> selected.tag
-                        loading && releases.isEmpty() -> "Loading releases…"
-                        releases.isEmpty() -> "No releases available"
-                        else -> "Select a release"
-                    },
+                    value = selected?.let(itemText) ?: placeholder,
                     onValueChange = {},
                     readOnly = true,
                     enabled = selectable,
-                    label = { Text("Version") },
-                    supportingText = selected?.let {
-                        { Text("${formatFirmwareSize(it.firmwareSize)} · ${it.firmwareName}") }
-                    },
+                    label = { Text(fieldLabel) },
+                    supportingText = supporting?.let { { Text(it) } },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && selectable) },
                     modifier = Modifier
                         .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = selectable)
                         .fillMaxWidth(),
                 )
                 ExposedDropdownMenu(expanded = expanded && selectable, onDismissRequest = { expanded = false }) {
-                    releases.forEach { release ->
+                    items.forEach { item ->
                         DropdownMenuItem(
-                            text = { Text("${release.tag}  ·  ${formatFirmwareSize(release.firmwareSize)}") },
+                            text = { Text(itemText(item)) },
                             onClick = {
                                 expanded = false
-                                onSelect(release)
+                                onSelect(item)
                             },
                             trailingIcon = {
-                                if (release.tag == selectedTag) Icon(Icons.Rounded.Check, contentDescription = "Selected")
+                                if (item == selected) {
+                                    Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.flash_selected_content_description))
+                                }
                             },
                         )
                     }
                 }
             }
-            IconButton(onClick = onRefresh, enabled = !loading) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Reload release list")
-            }
+            trailing?.invoke()
         }
     }
 }
