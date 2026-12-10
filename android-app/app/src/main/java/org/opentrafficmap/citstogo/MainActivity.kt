@@ -56,6 +56,7 @@ import org.opentrafficmap.citstogo.ui.home.ReceiverAccess
 import org.opentrafficmap.citstogo.ui.home.UsbDeviceInfo
 import org.opentrafficmap.citstogo.ui.home.UsbDeviceOption
 import org.opentrafficmap.citstogo.ui.intersection.IntersectionViewModel
+import org.opentrafficmap.citstogo.ui.debug.PotiDebugViewModel
 import org.opentrafficmap.citstogo.ui.logs.LogsViewModel
 import org.opentrafficmap.citstogo.ui.map.MapViewModel
 import org.opentrafficmap.citstogo.ui.pipeline.PipelineViewModel
@@ -93,10 +94,13 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         }
     }
     private val map: MapViewModel by viewModels {
-        viewModelFactory { initializer { MapViewModel(app.sessions, app.uiPreferences, app.devicePosition) } }
+        viewModelFactory { initializer { MapViewModel(app.sessions, app.uiPreferences, app.devicePosition, app.potiDebug) } }
     }
     private val driver: DriverViewModel by viewModels {
-        viewModelFactory { initializer { DriverViewModel(app.sessions, app.uiPreferences, app.devicePosition) } }
+        viewModelFactory { initializer { DriverViewModel(app.sessions, app.uiPreferences, app.devicePosition, app.gnss::viewing) } }
+    }
+    private val poti: PotiDebugViewModel by viewModels {
+        viewModelFactory { initializer { PotiDebugViewModel(app.gnss, app.uiPreferences, contentResolver, app.sessions) } }
     }
     private val settingsModel: SettingsViewModel by viewModels {
         viewModelFactory { initializer { SettingsViewModel(app.uiPreferences, app.statusMessages) } }
@@ -217,7 +221,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, MainScreenPlatfor
         observePlatformState()
         // Built here, not inside composition, so every ViewModel exists while the Activity does.
         val models = CitsScreenModels(
-            shell, connection, stations, cam, intersection, map, driver, settingsModel, enrollment, firmware, logs, pipeline,
+            shell, connection, stations, cam, intersection, map, driver, settingsModel, enrollment, firmware, logs, pipeline, poti,
         )
         setContent { CitsRoute(models, this) }
     }

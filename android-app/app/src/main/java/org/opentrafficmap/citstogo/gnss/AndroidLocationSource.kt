@@ -20,35 +20,34 @@ import java.util.logging.Logger
 
 /** The only code that talks to [LocationManager] and reads [Location]. Confined to the thread of [handler]. */
 @SuppressLint("MissingPermission")
-internal class AndroidGnssAdapter(private val context: Context, private val handler: Handler) {
+internal class AndroidLocationSource(private val context: Context, private val handler: Handler) : LocationSource {
     private val logger = Logger.getLogger("org.opentrafficmap.citstogo.Gnss")
     private val manager = context.getSystemService(LocationManager::class.java)
     private val executor = Executor { handler.post(it) }
     private var listener: LocationListenerCompat? = null
     private var statusCallback: GnssStatusCompat.Callback? = null
 
-    fun permission(): LocationPermission = when {
+    override fun permission(): LocationPermission = when {
         granted(Manifest.permission.ACCESS_FINE_LOCATION) -> LocationPermission.Precise
         granted(Manifest.permission.ACCESS_COARSE_LOCATION) -> LocationPermission.Approximate
         else -> LocationPermission.None
     }
 
-    fun locationEnabled(): Boolean = LocationManagerCompat.isLocationEnabled(manager)
+    override fun locationEnabled(): Boolean = LocationManagerCompat.isLocationEnabled(manager)
 
     /**
      * Subscribes the best precise provider and the network fallback, replacing an earlier subscription. Returns the
      * providers that accepted; the latest known fixes are delivered first, oldest first.
      */
-    fun start(intervalMs: Long, onSample: (GnssSample) -> Unit, onSatellites: (SatelliteSummary) -> Unit): List<GnssProvider> {
-        stop()
+    override fun start(intervalMs: Long, onSample: (GnssSample) -> Unit, onSatellites: (SatelliteSummary) -> Unit): List<GnssProvider> {
+        // Re-registering the same listener replaces its request, so the fixes keep flowing across a change of interval.
+        val current = listener
+        if (current != null) return resubscribe(intervalMs, current)
         val updates = LocationListenerCompat { location -> onSample(sample(location)) }
         val request = LocationRequestCompat.Builder(intervalMs)
             .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
             .build()
-        val available = manager.allProviders
-        val fused = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && LocationManager.FUSED_PROVIDER in available
-        val precise = if (fused) LocationManager.FUSED_PROVIDER else LocationManager.GPS_PROVIDER
-        val subscribed = listOf(precise, LocationManager.NETWORK_PROVIDER).filter { it in available }.filter { provider ->
+        val subscribed = subscribedProviders().filter { provider ->
             attempt("subscribe $provider") {
                 LocationManagerCompat.requestLocationUpdates(manager, provider, request, executor, updates)
             }
@@ -62,7 +61,31 @@ internal class AndroidGnssAdapter(private val context: Context, private val hand
         return subscribed.map(::providerOf)
     }
 
-    fun stop() {
+    private fun resubscribe(intervalMs: Long, updates: LocationListenerCompat): List<GnssProvider> {
+        val request = LocationRequestCompat.Builder(intervalMs)
+            .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
+            .build()
+        val providers = subscribedProviders()
+        val accepted = providers.filter { provider ->
+            attempt("resubscribe $provider") {
+                LocationManagerCompat.requestLocationUpdates(manager, provider, request, executor, updates)
+            }
+        }
+        if (accepted.isEmpty()) {
+            stop()
+            return emptyList()
+        }
+        return accepted.map(::providerOf)
+    }
+
+    private fun subscribedProviders(): List<String> {
+        val available = manager.allProviders
+        val fused = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && LocationManager.FUSED_PROVIDER in available
+        val precise = if (fused) LocationManager.FUSED_PROVIDER else LocationManager.GPS_PROVIDER
+        return listOf(precise, LocationManager.NETWORK_PROVIDER).filter { it in available }
+    }
+
+    override fun stop() {
         listener?.let { current -> attempt("unsubscribe") { LocationManagerCompat.removeUpdates(manager, current) } }
         listener = null
         statusCallback?.let { current ->

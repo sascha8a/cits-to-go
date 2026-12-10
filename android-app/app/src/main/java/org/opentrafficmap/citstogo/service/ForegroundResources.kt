@@ -35,8 +35,12 @@ internal class ForegroundResources(private val host: Service) {
     private var nextStationNotificationId = STATION_NOTIFICATION_ID_BASE
     private val stationNotificationIds = mutableListOf<Int>()
 
-    fun summary(source: SourceState, broker: BrokerPhase, recording: RecordingState, camEnabled: Boolean): String =
+    fun summary(
+        source: SourceState, broker: BrokerPhase, recording: RecordingState, camEnabled: Boolean,
+        positionRecording: Boolean,
+    ): String =
         listOfNotNull(
+            host.getString(R.string.notification_position_recording).takeIf { positionRecording },
             host.sourceLabel(source), host.brokerLabel(broker), host.recordingLabel(recording),
             "CAM active".takeIf { camEnabled },
         ).joinToString(" | ")
@@ -51,6 +55,7 @@ internal class ForegroundResources(private val host: Service) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val type = when (policy.work) {
                         ForegroundWork.Replay -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                        ForegroundWork.Location -> ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                         ForegroundWork.LocationAndDevice -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                         ForegroundWork.ConnectedDevice -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
                         ForegroundWork.None -> error("No foreground work")

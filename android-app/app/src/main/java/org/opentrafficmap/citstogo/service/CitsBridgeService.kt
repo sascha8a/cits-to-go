@@ -104,6 +104,9 @@ class CitsBridgeService : Service() {
         const val ACTION_REVOKE_TX_APPROVAL = "org.opentrafficmap.citstogo.action.REVOKE_TX_APPROVAL"
         const val ACTION_CLEAR_DISCOVERED_STATIONS = "org.opentrafficmap.citstogo.action.CLEAR_DISCOVERED_STATIONS"
 
+        const val ACTION_POSITION_RECORDING = "org.opentrafficmap.citstogo.action.POSITION_RECORDING"
+
+        const val EXTRA_POSITION_RECORDING = "positionRecording"
         const val EXTRA_CONNECTION_MODE = "connectionMode"
         const val EXTRA_DEVICE_NAME = "deviceName"
         const val EXTRA_PCAP_URI = "pcapUri"

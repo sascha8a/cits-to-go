@@ -10,8 +10,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.UTurnLeft
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.testTag
+import org.opentrafficmap.citstogo.data.PhonePlacement
+import org.opentrafficmap.citstogo.ui.components.PlacementOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
@@ -25,13 +34,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -56,7 +68,9 @@ internal fun DriverViewPage(
     state: DriverUiState,
     darkTheme: Boolean,
     modifier: Modifier = Modifier,
+    onChoosePlacement: (PhonePlacement) -> Unit = {},
 ) {
+    if (state.askPlacement) PlacementDialog(PhonePlacement.defaultFor(state.profile), onChoosePlacement)
     var follow by rememberSaveable { mutableStateOf(true) }
     // A mounted phone should not go dark at the red light it is counting down.
     val view = LocalView.current
@@ -110,6 +124,22 @@ internal fun DriverViewPage(
     }
 }
 
+/** Asked once; the answer can be changed in the settings, so dismissing it keeps the suggestion. */
+@Composable
+private fun PlacementDialog(suggested: PhonePlacement, onChoose: (PhonePlacement) -> Unit) {
+    var selected by rememberSaveable(suggested) { mutableStateOf(suggested) }
+    AlertDialog(
+        onDismissRequest = { onChoose(suggested) },
+        title = { Text(stringResource(R.string.placement_title)) },
+        text = { PlacementOptions(selected, onSelect = { selected = it }) },
+        confirmButton = {
+            TextButton(onClick = { onChoose(selected) }, modifier = Modifier.testTag("placement_confirm")) {
+                Text(stringResource(R.string.placement_confirm))
+            }
+        },
+    )
+}
+
 @Composable
 private fun StatusBar(state: DriverUiState, modifier: Modifier) {
     val text = when (state.status) {
@@ -146,7 +176,7 @@ private fun SignalCards(signals: List<DriverSignal>, modifier: Modifier) {
 @Composable
 private fun SignalCard(signal: DriverSignal, single: Boolean, modifier: Modifier) {
     val description = signalDescription(signal)
-    val arrows = arrows(signal).ifEmpty { turnLabel(signal.turns.first()) }
+    val icons = signal.turns.mapNotNull { turnIcon(it) }
     val phase = phaseLabel(signal.color).uppercase()
     val countdown = countdownText(signal, compact = true)
     val ink = colorResource(R.color.driver_card_text)
@@ -157,15 +187,38 @@ private fun SignalCard(signal: DriverSignal, single: Boolean, modifier: Modifier
             .clearAndSetSemantics { contentDescription = description },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val heading = if (single) {
-            // A lone signal without a known direction needs no word for it.
-            listOfNotNull(arrows(signal).takeIf { it.isNotEmpty() }, phase, countdownLabel(signal)).joinToString(" · ")
-        } else {
-            arrows
+        if (icons.isNotEmpty()) {
+            TurnArrows(icons, ink, if (single) 104.dp else 80.dp)
+        } else if (!single) {
+            // A direction without an arrow (other) is written out, as there is nothing to draw.
+            FittedText(turnLabel(signal.turns.first()), 30.sp, ink)
         }
-        FittedText(heading, if (single) 22.sp else 30.sp, ink)
+        if (single) {
+            // A lone signal without a known direction needs no word for it.
+            listOfNotNull(phase, countdownLabel(signal)).takeIf { it.isNotEmpty() }
+                ?.let { FittedText(it.joinToString(" · "), 22.sp, ink) }
+        }
         FittedText(countdown ?: stringResource(R.string.driver_timing_unknown), if (single) 72.sp else 44.sp, ink)
         if (!single) FittedText(phase, 16.sp, ink)
+    }
+}
+
+/** The turn arrows, large enough to read at a glance; several share the width and shrink rather than clip. */
+@Composable
+private fun TurnArrows(icons: List<ImageVector>, ink: Color, height: Dp) {
+    Row(
+        Modifier.fillMaxWidth().height(height),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icons.forEach { icon ->
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.weight(1f, fill = false).fillMaxHeight().scale(ARROW_SCALE),
+            )
+        }
     }
 }
 
@@ -188,14 +241,15 @@ private fun FittedText(text: String, size: TextUnit, color: Color) {
 
 private val MIN_TEXT = 16.sp
 
-private fun arrows(signal: DriverSignal): String = signal.turns.joinToString("") {
-    when (it) {
-        TurnDirection.UTurn -> "↶"
-        TurnDirection.Left -> "←"
-        TurnDirection.Straight -> "↑"
-        TurnDirection.Right -> "→"
-        TurnDirection.Other -> ""
-    }
+/** Material arrows fill only two thirds of their box; this draws them into that padding. */
+private const val ARROW_SCALE = 1.35f
+
+private fun turnIcon(turn: TurnDirection): ImageVector? = when (turn) {
+    TurnDirection.UTurn -> Icons.Rounded.UTurnLeft
+    TurnDirection.Left -> Icons.AutoMirrored.Rounded.ArrowBack
+    TurnDirection.Straight -> Icons.Rounded.ArrowUpward
+    TurnDirection.Right -> Icons.AutoMirrored.Rounded.ArrowForward
+    TurnDirection.Other -> null
 }
 
 @Composable

@@ -140,6 +140,16 @@ internal class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("smooth_position", true)
         set(value) { prefs.edit().putBoolean("smooth_position", value).apply() }
 
+    /** Debug switches of the PoTi node, in [org.opentrafficmap.citstogo.gnss.PotiDebugOptions] encoding. */
+    var potiDebugOptions: String
+        get() = prefs.getString("poti_debug_options", null).orEmpty()
+        set(value) { prefs.edit().putString("poti_debug_options", value).apply() }
+
+    /** The answer to how the phone travels, in [PhonePlacement.encode] form. */
+    var phonePlacement: String?
+        get() = prefs.getString("phone_placement", null)
+        set(value) { prefs.edit().putString("phone_placement", value).apply() }
+
     var intersectionSort: IntersectionSortMode
         get() = IntersectionSortMode.fromPreference(prefs.getString("intersection_sort_mode", null))
         set(value) { prefs.edit().putString("intersection_sort_mode", value.name).apply() }

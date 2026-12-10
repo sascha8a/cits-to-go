@@ -1,6 +1,6 @@
 # Position (GNSS)
 
-One `GnssNode` (`gnss/`) owns every location subscription and serves the Map, Intersection View, Driver View, CAM and
+One `PotiNode` (`gnss/`, the position and timing node; see `POTI.md` for its design) owns every location subscription and serves the Map, Intersection View, Driver View, CAM and
 SREM. Nothing else reads Android locations.
 
 ## Demand
@@ -36,6 +36,7 @@ the position predicted to its generation time, which is taken from the fix clock
 
 ## Diagnostics
 
-The **Packet Flow** page shows a GNSS node: status, samples used and rejected, 95 % radius, satellites and mode. With
-the debug menu enabled, every fix is logged as a `GNSS provider=...` line, which `GnssSample.parse` reads back to
-replay a drive in a test. An exported log then contains your track.
+The **Packet Flow** page shows the PoTi node: status, samples used and rejected, 95 % radius, satellites, filter and
+whether the IMU, a recording or a replay is active. With the debug menu enabled, every fix is logged as a
+`GNSS provider=...` line and the node offers switches, recording and replay (see `POTI.md`). An exported log then
+contains your track.

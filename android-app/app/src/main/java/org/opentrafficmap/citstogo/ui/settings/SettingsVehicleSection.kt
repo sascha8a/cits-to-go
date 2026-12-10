@@ -34,7 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.opentrafficmap.citstogo.R
 import org.opentrafficmap.citstogo.cam.VehicleDimensions
+import org.opentrafficmap.citstogo.data.PhonePlacement
 import org.opentrafficmap.citstogo.srem.SremProfile
+import org.opentrafficmap.citstogo.ui.components.PlacementOptions
 import org.opentrafficmap.citstogo.ui.components.VehicleProfileIcon
 
 @Composable
@@ -47,6 +49,8 @@ internal fun VehicleTypeCard(
     onWidthChange: (String) -> Unit,
     trailer: VehicleDimensions.Trailer,
     onTrailerChange: (VehicleDimensions.Trailer) -> Unit,
+    placement: PhonePlacement,
+    onPlacementChange: (PhonePlacement) -> Unit,
 ) {
     SettingsSection(
         leading = {
@@ -162,6 +166,9 @@ internal fun VehicleTypeCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        Text(stringResource(R.string.placement_title), style = MaterialTheme.typography.titleSmall)
+        PlacementOptions(placement, onPlacementChange)
     }
 }
 

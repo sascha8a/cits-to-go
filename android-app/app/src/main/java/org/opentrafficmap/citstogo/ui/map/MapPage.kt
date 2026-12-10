@@ -33,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -50,6 +51,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.opentrafficmap.citstogo.R
+import org.opentrafficmap.citstogo.gnss.PotiDebug
 import org.opentrafficmap.citstogo.livemap.MapHistoryDays
 import org.opentrafficmap.citstogo.livemap.MapPresentation
 import org.opentrafficmap.citstogo.livemap.MarkerDetails
@@ -67,10 +69,10 @@ internal fun MapPage(
     onFocusStationCleared: () -> Unit,
     darkTheme: Boolean,
     modifier: Modifier = Modifier,
+    potiDebug: PotiDebug? = null,
 ) {
     val historyDays = state.historyDays
     val allRoadSideUnitsShown = state.allRoadSideUnitsShown
-    val receiving = state.receiving
     val frame = rememberMapPresentation(state)
     val focus = frame.focus(focusStation)
     var follow by rememberSaveable { mutableStateOf(true) }
@@ -98,30 +100,28 @@ internal fun MapPage(
             onFocusShown = { selected = MarkerRef.Focus(it) },
             onStatusChange = { surface = it },
             modifier = Modifier.fillMaxSize(),
+            potiDebug = potiDebug,
         )
-        val hint = when {
-            surface.styleFailed -> "The map needs a data connection. Open the page again to retry."
-            frame.liveMap.stations.isNotEmpty() || frame.liveMap.denms.isNotEmpty() -> null
-            receiving -> "Waiting for CAMs and DENMs…"
-            else -> "Start a capture or a PCAP replay on Home to see stations and DENMs."
-        }
-        // Only where the button would show more: road side units heard before the last days.
-        val historyHint = if (
-            !allRoadSideUnitsShown && historyDays != MapHistoryDays.ALL &&
-            frame.roadSideUnits.isEmpty() && state.roadSideUnits.isNotEmpty()
-        ) {
-            pluralStringResource(R.plurals.map_history_none_within_days, historyDays, historyDays)
-        } else {
-            null
-        }
+        // One column, so the legend and the messages below it stack instead of overlapping.
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            hint?.let { MapHint(it) }
-            historyHint?.let { MapHint(it) }
+            if (potiDebug != null) {
+                Text(
+                    stringResource(R.string.poti_map_legend),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .background(Color(0xB3000000), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    color = Color.White,
+                )
+            }
+            if (surface.styleFailed) {
+                MapHint("The map needs a data connection. Open the page again to retry.")
+            }
         }
         Column(
             modifier = Modifier

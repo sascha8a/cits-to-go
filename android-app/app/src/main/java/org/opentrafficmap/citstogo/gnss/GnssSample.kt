@@ -25,13 +25,15 @@ data class GnssSample(
     /** UTC of the fix, from the satellites for GNSS fixes. */
     val utcMs: Long,
     /** Monotonic time of the fix, for ages and prediction. */
-    val elapsedNanos: Long,
+    override val elapsedNanos: Long,
     val mock: Boolean = false,
-) {
+    /** Null for the phone's own providers, which do not say. */
+    val fixType: FixType? = null,
+) : PositionMeasurement {
     /** One line of the debug log; [parse] reads it back, so that a recorded drive can be replayed in a test. */
     fun toLogLine(): String = "GNSS provider=$provider utc=$utcMs elapsed=$elapsedNanos lat=$latitude lon=$longitude " +
         "alt=$altitudeM hacc=$horizontalAccuracyM vacc=$verticalAccuracyM speed=$speedMps sacc=$speedAccuracyMps " +
-        "bearing=$bearingDeg bacc=$bearingAccuracyDeg mock=$mock"
+        "bearing=$bearingDeg bacc=$bearingAccuracyDeg mock=$mock" + (fixType?.let { " fix=$it" } ?: "")
 
     companion object {
         /** Null for a line without a sample; anything before "GNSS " (time, level, source) is skipped. */
@@ -55,6 +57,7 @@ data class GnssSample(
                 utcMs = values["utc"]?.toLongOrNull() ?: return null,
                 elapsedNanos = values["elapsed"]?.toLongOrNull() ?: return null,
                 mock = values["mock"] == "true",
+                fixType = FixType.entries.firstOrNull { it.name == values["fix"] },
             )
         }
     }

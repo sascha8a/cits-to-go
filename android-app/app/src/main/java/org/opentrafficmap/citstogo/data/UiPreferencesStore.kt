@@ -1,6 +1,7 @@
 package org.opentrafficmap.citstogo.data
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.opentrafficmap.citstogo.gnss.PotiDebugOptions
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -38,7 +39,13 @@ internal data class UiPreferences(
     val retryIntervalSeconds: Int,
     val giveUpSeconds: Int,
     val smoothPosition: Boolean = true,
+    val potiDebug: PotiDebugOptions = PotiDebugOptions(),
+    val phonePlacement: PhonePlacement = PhonePlacement.Unset,
 ) {
+    /** The answer, or what the vehicle profile suggests until there is one. */
+    val effectivePlacement: PhonePlacement
+        get() = phonePlacement.takeUnless { it == PhonePlacement.Unset } ?: PhonePlacement.defaultFor(vehicleProfile)
+
     /** The dimensions of the selected vehicle profile. */
     val selectedDimensions: VehicleDimensions get() = VehicleDimensions.of(vehicleProfile, vehicleDimensions)
 }
@@ -68,6 +75,9 @@ internal class UiPreferencesStore(private val settings: AppSettings) {
     fun setAutoRecordOnPlugin(enabled: Boolean) = write { autoRecordOnPlugin = enabled }
     fun setAutoRecordFolder(uri: String) = write { autoRecordFolder = uri }
     fun setSmoothPosition(enabled: Boolean) = write { smoothPosition = enabled }
+    fun setPotiDebug(options: PotiDebugOptions) = write { potiDebugOptions = options.encode() }
+    fun setPhonePlacement(placement: PhonePlacement, profile: SremProfile) =
+        write { phonePlacement = PhonePlacement.encode(placement, profile) }
     fun save(edit: SettingsEdit) = write { save(edit) }
 
     private fun write(change: AppSettings.() -> Unit) {
@@ -104,6 +114,8 @@ internal class UiPreferencesStore(private val settings: AppSettings) {
             retryIntervalSeconds = reconnect.retryIntervalSeconds,
             giveUpSeconds = reconnect.giveUpSeconds,
             smoothPosition = settings.smoothPosition,
+            potiDebug = PotiDebugOptions.decode(settings.potiDebugOptions),
+            phonePlacement = PhonePlacement.decode(settings.phonePlacement, settings.vehicleProfile),
         )
     }
 }

@@ -3,6 +3,7 @@ package org.opentrafficmap.citstogo.ui.settings
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
+import org.opentrafficmap.citstogo.data.PhonePlacement
 import org.opentrafficmap.citstogo.data.MqttSettingsEdit
 import org.opentrafficmap.citstogo.data.ReconnectSettingsEdit
 import org.opentrafficmap.citstogo.data.SettingsEdit
@@ -104,6 +105,10 @@ internal fun SettingsPage(
             onWidthChange = { draftWidth = it },
             trailer = draftTrailer,
             onTrailerChange = { draftTrailer = it },
+            // Takes effect at once; the suggestion follows the profile being picked.
+            placement = state.phonePlacement.takeIf { draftSremProfile == state.vehicleProfile && it != PhonePlacement.Unset }
+                ?: PhonePlacement.defaultFor(draftSremProfile),
+            onPlacementChange = { onAction(SettingsAction.SetPhonePlacement(it, draftSremProfile)) },
         )
 
         MapCard(

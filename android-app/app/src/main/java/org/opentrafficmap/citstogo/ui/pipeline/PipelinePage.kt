@@ -48,6 +48,8 @@ import org.opentrafficmap.citstogo.R
 import org.opentrafficmap.citstogo.data.NodeStatus
 import org.opentrafficmap.citstogo.data.PipelineNodeId
 import org.opentrafficmap.citstogo.data.PositionDetail
+import org.opentrafficmap.citstogo.gnss.FilterKind
+import org.opentrafficmap.citstogo.gnss.FixType
 import org.opentrafficmap.citstogo.data.QueueGauge
 import org.opentrafficmap.citstogo.ui.components.StatusChip
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
@@ -249,7 +251,25 @@ private fun PositionLine(position: PositionDetail) {
             ?: stringResource(R.string.pipeline_gnss_no_fix),
         if (used != null && visible != null) stringResource(R.string.pipeline_gnss_satellites, used, visible) else null,
         if (position.dualFrequency) stringResource(R.string.pipeline_gnss_dual_frequency) else null,
-        stringResource(if (position.smoothed) R.string.pipeline_gnss_smoothed else R.string.pipeline_gnss_raw),
+        stringResource(
+            when (position.filter) {
+                FilterKind.Raw -> R.string.pipeline_gnss_raw
+                FilterKind.ConstantVelocity -> R.string.pipeline_gnss_smoothed
+                FilterKind.Ekf -> R.string.pipeline_gnss_ekf
+            },
+        ),
+        if (position.imuActive) stringResource(R.string.pipeline_gnss_imu_active) else null,
+        position.fixType?.takeIf { it != FixType.Single }?.let {
+            stringResource(
+                when (it) {
+                    FixType.Dgnss -> R.string.pipeline_gnss_fix_dgnss
+                    FixType.RtkFloat -> R.string.pipeline_gnss_fix_rtk_float
+                    else -> R.string.pipeline_gnss_fix_rtk_fixed
+                },
+            )
+        },
+        if (position.recording) stringResource(R.string.pipeline_gnss_recording) else null,
+        if (position.replaying) stringResource(R.string.pipeline_gnss_replaying) else null,
     )
     Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
 }

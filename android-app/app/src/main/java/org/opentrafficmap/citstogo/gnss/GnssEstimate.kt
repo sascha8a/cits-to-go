@@ -34,6 +34,10 @@ data class GnssEstimate(
     val fixElapsedNanos: Long,
     val provider: GnssProvider,
     val mock: Boolean = false,
+    /** Null unless an external receiver says how the fix was obtained. */
+    val fixType: FixType? = null,
+    /** Rotation about the vertical axis in degrees per second, clockwise; only with a gyroscope in the filter. */
+    val yawRateDegPerS: Double? = null,
     /** False when smoothing is switched off: this is then the fix itself, and it is not extrapolated. */
     val smoothed: Boolean = true,
     /** How fast the uncertainty grows without fixes, in m²/s³. */
@@ -42,6 +46,9 @@ data class GnssEstimate(
     val latitudeE7: Int get() = (latitude * 10_000_000.0).roundToInt().coerceIn(-900_000_000, 900_000_000)
     val longitudeE7: Int get() =
         (longitude * 10_000_000.0).roundToLong().coerceIn(-1_800_000_000L, 1_800_000_000L).toInt()
+
+    /** Whether the heading is good enough to draw: known, and within 45 degrees (one standard deviation). */
+    val headingUsable: Boolean get() = headingDeg != null && (headingSigmaDeg ?: 0.0) <= 45.0
 
     val horizontal68M: Double get() = Confidence.radius68(horizontalSigmaM)
     val horizontal95M: Double get() = Confidence.radius95(horizontalSigmaM)

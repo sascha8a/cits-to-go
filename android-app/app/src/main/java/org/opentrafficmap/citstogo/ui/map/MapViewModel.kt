@@ -13,6 +13,7 @@ import org.opentrafficmap.citstogo.data.SessionRuntime
 import org.opentrafficmap.citstogo.data.StationSnapshot
 import org.opentrafficmap.citstogo.data.UiPreferences
 import org.opentrafficmap.citstogo.data.UiPreferencesStore
+import org.opentrafficmap.citstogo.gnss.PotiDebug
 import org.opentrafficmap.citstogo.livemap.LiveMapSnapshot
 import org.opentrafficmap.citstogo.ui.DevicePosition
 import org.opentrafficmap.citstogo.ui.MapUiState
@@ -23,6 +24,8 @@ internal class MapViewModel(
     repository: SessionRepository,
     private val preferences: UiPreferencesStore,
     position: StateFlow<DevicePosition?>,
+    /** The PoTi node's poses, drawn while the debug menu is on. */
+    val potiDebug: StateFlow<PotiDebug?>,
 ) : ViewModel() {
     private data class Status(val receiving: Boolean, val camEnabled: Boolean)
 

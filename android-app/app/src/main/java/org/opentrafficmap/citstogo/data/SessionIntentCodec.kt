@@ -6,6 +6,7 @@ import org.opentrafficmap.citstogo.service.CitsBridgeService
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_AUTO_START
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_CLEAR_DISCOVERED_STATIONS
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_CONFIGURE_CAM
+import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_POSITION_RECORDING
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_RECONNECT
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_REQUEST_STATUS
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.ACTION_RETRY_CONNECTION
@@ -31,6 +32,7 @@ import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.EXTRA_CON
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.EXTRA_DEVICE_NAME
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.EXTRA_INCLUDE_ROAD_SIDE_UNITS
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.EXTRA_PCAP_URI
+import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.EXTRA_POSITION_RECORDING
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.EXTRA_SREM_HEADING
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.EXTRA_SREM_INBOUND_LANE_ID
 import org.opentrafficmap.citstogo.service.CitsBridgeService.Companion.EXTRA_SREM_INTERSECTION_ID
@@ -87,6 +89,9 @@ internal object SessionIntentCodec {
                 putExtra(EXTRA_SREM_PROFILE, command.profileCode)
             }
             SessionCommand.RevokeTxApproval -> action = ACTION_REVOKE_TX_APPROVAL
+            is SessionCommand.PositionRecording -> {
+                action = ACTION_POSITION_RECORDING; putExtra(EXTRA_POSITION_RECORDING, command.active)
+            }
         }
     }
     fun decode(intent: Intent?): SessionCommand {
@@ -118,6 +123,7 @@ internal object SessionIntentCodec {
                 getIntExtra(EXTRA_SREM_HEADING, -1), getBooleanExtra(EXTRA_SREM_POSITION_ACCURATE, false), getIntExtra(EXTRA_SREM_PROFILE, -1),
             )
             ACTION_REVOKE_TX_APPROVAL -> SessionCommand.RevokeTxApproval
+            ACTION_POSITION_RECORDING -> SessionCommand.PositionRecording(getBooleanExtra(EXTRA_POSITION_RECORDING, false))
             else -> SessionCommand.Refresh
         }
     }

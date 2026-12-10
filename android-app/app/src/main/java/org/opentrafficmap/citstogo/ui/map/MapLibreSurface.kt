@@ -48,6 +48,8 @@ import org.maplibre.android.location.OnLocationStaleListener
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
+import org.opentrafficmap.citstogo.gnss.PotiDebug
+import org.opentrafficmap.citstogo.livemap.PotiDebugMapLayer
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -120,6 +122,8 @@ internal fun MapLibreSurface(
     driverIntersections: List<DriverIntersection>? = null,
     /** Height of what covers the bottom of the Driver View map; its compass sits above it. */
     driverBottomOverlayPx: Int = 0,
+    /** Draws the poses of the PoTi node while the debug menu is on. */
+    potiDebug: PotiDebug? = null,
 ) {
     val driverMode = driverIntersections != null
     val context = LocalContext.current
@@ -248,6 +252,10 @@ internal fun MapLibreSurface(
             DriverMapFeatures.build(intersections) { ContextCompat.getColor(currentContext, it) }
         }
         if (style === target) DriverMapLayers.update(target, features)
+    }
+    LaunchedEffect(style, potiDebug) {
+        val target = style ?: return@LaunchedEffect
+        PotiDebugMapLayer.update(target, potiDebug)
     }
     LaunchedEffect(styleFailed, locationShown) { onStatusChange(MapSurfaceStatus(styleFailed, locationShown)) }
 

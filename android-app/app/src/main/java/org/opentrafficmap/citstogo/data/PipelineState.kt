@@ -1,5 +1,8 @@
 package org.opentrafficmap.citstogo.data
 
+import org.opentrafficmap.citstogo.gnss.FilterKind
+import org.opentrafficmap.citstogo.gnss.FixType
+
 import org.opentrafficmap.citstogo.protocol.ItsPacketType
 
 /** Coarse status shared by every node phase, so the pipeline view can colour nodes uniformly. */
@@ -73,7 +76,11 @@ data class PositionDetail(
     val satellitesUsed: Int? = null,
     val satellitesVisible: Int? = null,
     val dualFrequency: Boolean = false,
-    val smoothed: Boolean = true,
+    val filter: FilterKind = FilterKind.ConstantVelocity,
+    val imuActive: Boolean = false,
+    val fixType: FixType? = null,
+    val recording: Boolean = false,
+    val replaying: Boolean = false,
 )
 
 /** A currently routed connection between two nodes and the frames that crossed it. */

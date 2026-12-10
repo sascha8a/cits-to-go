@@ -76,8 +76,8 @@ internal fun GnssEstimate.toDevicePosition(
     longitudeE7 = longitudeE7,
     accuracyM = horizontal68M.toFloat(),
     speedMetersPerSecond = speedMps?.toFloat()?.takeIf { it >= 0.5f },
-    heading = headingDeg?.let { (it * 10).roundToInt() } ?: 0,
-    hasHeading = headingDeg != null,
+    heading = headingDeg?.takeIf { headingUsable }?.let { (it * 10).roundToInt() } ?: 0,
+    hasHeading = headingUsable,
     timeMs = nowMs - ageMs(nowElapsedNanos),
 )
 

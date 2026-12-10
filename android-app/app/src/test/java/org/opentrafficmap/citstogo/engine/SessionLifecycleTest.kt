@@ -94,6 +94,16 @@ class SessionLifecycleTest {
             HostPolicy.forSession(SourceState.Replay(2, ReplayPhase.Opening), false, false, false))
     }
 
+    @Test fun positionRecordingKeepsLocationAndSensorsAliveInTheBackground() {
+        val connected = SourceState.Live(CaptureIntent(ConnectionMode.USB, false), LinkState.Connected(1, "Receiver"))
+        assertEquals(HostPolicy(ForegroundWork.Location, true, true),
+            HostPolicy.forSession(SourceState.Idle, false, false, false, positionRecording = true))
+        assertEquals(HostPolicy(ForegroundWork.LocationAndDevice, true, true),
+            HostPolicy.forSession(connected, true, false, false, positionRecording = true))
+        assertEquals(HostPolicy(ForegroundWork.ConnectedDevice, true, true),
+            HostPolicy.forSession(connected, true, false, false))
+    }
+
     @Test fun recorderReplacementCanOpenWhilePreviousWriterIsFinalizing() {
         val recording = RecordingState(
             currentWriter = RecorderState(WriterPhase.Opening),

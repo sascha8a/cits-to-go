@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import org.opentrafficmap.citstogo.srem.SremProfile
+import org.opentrafficmap.citstogo.data.PhonePlacement
 import org.opentrafficmap.citstogo.data.SettingsEdit
 import org.opentrafficmap.citstogo.data.UiPreferences
 import org.opentrafficmap.citstogo.data.UiPreferencesStore
@@ -33,6 +35,7 @@ internal class SettingsViewModel(
     fun setAppUpdateNotification(enabled: Boolean) = preferences.setNotifyAppUpdate(enabled)
     fun setAutoConnectOnPlugin(enabled: Boolean) = preferences.setAutoConnectOnPlugin(enabled)
     fun setAutoRecordOnPlugin(enabled: Boolean) = preferences.setAutoRecordOnPlugin(enabled)
+    fun setPhonePlacement(placement: PhonePlacement, profile: SremProfile) = preferences.setPhonePlacement(placement, profile)
     fun save(edit: SettingsEdit) = preferences.save(edit)
 
     fun setAutoRecordFolder(uri: String) {
@@ -54,6 +57,7 @@ internal class SettingsViewModel(
             retryIntervalSeconds = retryIntervalSeconds,
             giveUpSeconds = giveUpSeconds,
             smoothPosition = smoothPosition,
+            phonePlacement = phonePlacement,
         )
     }
 }

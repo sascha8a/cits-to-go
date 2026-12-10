@@ -1,6 +1,12 @@
 package org.opentrafficmap.citstogo.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import org.opentrafficmap.citstogo.R
+import org.opentrafficmap.citstogo.ui.debug.PotiDebugViewModel
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -17,6 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.opentrafficmap.citstogo.station.DiscoveredStation
@@ -80,6 +87,7 @@ internal class CitsScreenModels(
     val firmware: FirmwareViewModel,
     val logs: LogsViewModel,
     val pipeline: PipelineViewModel,
+    val poti: PotiDebugViewModel,
 )
 
 @Composable
@@ -145,7 +153,7 @@ internal fun CitsRoute(models: CitsScreenModels, platform: MainScreenPlatform) {
                 AppPage.DriverView -> DriverRoute(models.driver, chrome, modifier)
                 AppPage.Flashing -> FlashingRoute(models.connection, models.firmware, platform)
                 AppPage.Settings -> SettingsRoute(models.settings, models.connection, models.enrollment, platform)
-                AppPage.Debug -> DebugRoute(models.connection)
+                AppPage.Debug -> DebugRoute(models.connection, models.poti)
                 AppPage.PacketFlow -> PacketFlowRoute(models.pipeline)
                 AppPage.About -> AboutPage()
                 AppPage.Logs -> LogsRoute(models.logs, modifier)
@@ -225,8 +233,10 @@ private fun MapRoute(
     modifier: Modifier,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
+    val potiDebug by model.potiDebug.collectAsStateWithLifecycle()
     MapPage(
         state = state,
+        potiDebug = potiDebug,
         onAllRoadSideUnitsShownChange = model::setAllRoadSideUnitsShown,
         focusStation = focus?.let {
             state.stations.firstOrNull { station -> station.macAddress == it.macAddress }
@@ -242,8 +252,13 @@ private fun MapRoute(
 @Composable
 private fun DriverRoute(model: DriverViewModel, chrome: AppChromeState, modifier: Modifier) {
     val state by model.state.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(model) {
+        val viewing = model.startViewing()
+        onPauseOrDispose { viewing.close() }
+    }
     DriverViewPage(
         state = state,
+        onChoosePlacement = model::choosePlacement,
         darkTheme = resolveDarkTheme(chrome.themeMode, isSystemInDarkTheme()),
         modifier = modifier,
     )
@@ -290,6 +305,7 @@ private fun SettingsRoute(
             is SettingsAction.SetThemeMode -> model.setThemeMode(action.mode)
             is SettingsAction.SetDisplayAlwaysOn -> model.setDisplayAlwaysOn(action.enabled)
             is SettingsAction.SetSmoothPosition -> model.setSmoothPosition(action.enabled)
+            is SettingsAction.SetPhonePlacement -> model.setPhonePlacement(action.placement, action.profile)
             is SettingsAction.SetStationDiscoveryNotification -> model.setStationDiscoveryNotification(action.enabled)
             is SettingsAction.SetAppUpdateNotification -> model.setAppUpdateNotification(action.enabled)
             is SettingsAction.SetAutoConnect -> model.setAutoConnectOnPlugin(action.enabled)
@@ -304,10 +320,26 @@ private fun SettingsRoute(
 }
 
 @Composable
-private fun DebugRoute(model: ConnectionViewModel) {
+private fun DebugRoute(model: ConnectionViewModel, poti: PotiDebugViewModel) {
     val runtime by model.runtime.collectAsStateWithLifecycle()
     val mode by model.connectionMode.collectAsStateWithLifecycle()
-    DebugPage(status = runtime, connectionMode = mode)
+    val potiState by poti.state.collectAsStateWithLifecycle()
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        uri?.let(poti::export)
+    }
+    val context = LocalContext.current
+    LaunchedEffect(poti) {
+        poti.exported.collect { written ->
+            Toast.makeText(context, if (written) R.string.poti_export_done else R.string.poti_export_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+    DebugPage(
+        status = runtime,
+        connectionMode = mode,
+        poti = potiState,
+        onPotiAction = poti::onAction,
+        onPotiExport = { export.launch(poti.suggestedExportName()) },
+    )
 }
 
 @Composable

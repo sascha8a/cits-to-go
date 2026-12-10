@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
+import org.opentrafficmap.citstogo.gnss.LocationPermission
 import org.opentrafficmap.citstogo.BuildConfig
 import org.opentrafficmap.citstogo.cam.ItsG5FrameBuilder
 import org.opentrafficmap.citstogo.data.*
@@ -78,6 +79,7 @@ internal class SessionEngine(
         updateForeground = { reconcileHost() }, transmit = { queueTransmit(it, TxKind.Cam) },
         publishStatus = ::publishStatus, reportError = ::reportError)
     private val camEnabled get() = cam.enabled
+    private var positionRecording = false
     private val replayWanted: Boolean get() = sources.state.value.replaying
 
     private val connectionWanted get() = sources.live != null
@@ -218,7 +220,13 @@ internal class SessionEngine(
             when (command) {
                 is SessionCommand.Start -> if (command.automatic) autoStartBridge(command)
                     else startBridge(command.mode, command.deviceName)
-                SessionCommand.Stop -> { stopEverything(); return }
+                SessionCommand.Stop -> { endPositionRecording(); stopEverything(); return }
+                is SessionCommand.PositionRecording -> {
+                    // Without the permission Android refuses the location service type.
+                    positionRecording = command.active && positions.permission() != LocationPermission.None
+                    reconcileHost()
+                    resources.updateNotification(::notificationSummary)
+                }
                 is SessionCommand.Record -> startPcap(command.uri)
                 SessionCommand.StopRecording -> stopPcap(log = true)
                 is SessionCommand.Replay -> startReplay(command)
@@ -261,7 +269,17 @@ internal class SessionEngine(
      * Stops everything when the app is swiped from recents. With `stopWithTask` stock Android never
      * calls this, but some vendor builds ignore the flag.
      */
-    fun taskRemoved() { if (!destroyed) stopEverything() }
+    fun taskRemoved() {
+        if (destroyed) return
+        endPositionRecording()
+        stopEverything()
+    }
+
+    private fun endPositionRecording() {
+        if (!positionRecording) return
+        positionRecording = false
+        positions.stopRecording()
+    }
 
     /** Starts a plug-in capture unless a capture or replay is already running. */
     private fun autoStartBridge(command: SessionCommand.Start) {
@@ -954,6 +972,7 @@ internal class SessionEngine(
 
     private fun notificationSummary(): String = resources.summary(
         sources.state.value, publisher?.broker?.value?.phase ?: BrokerPhase.Disabled, recordingState(), camEnabled,
+        positionRecording,
     )
 
     private fun recordingState() = RecordingState(
@@ -967,7 +986,9 @@ internal class SessionEngine(
         val source = sources.state.value
         // An established connected-device service can wait for re-enumeration without a wake lock.
         val eligible = connectionWanted && (resources.work == ForegroundWork.ConnectedDevice || hasConnectedDevicePrerequisite())
-        return HostPolicy.forSession(source, eligible, camEnabled, recorder != null || finalizingRecorders.isNotEmpty())
+        return HostPolicy.forSession(
+            source, eligible, camEnabled, recorder != null || finalizingRecorders.isNotEmpty(), positionRecording,
+        )
     }
 
     private fun reconcileHost() = resources.apply(hostPolicy(), ::notificationSummary)

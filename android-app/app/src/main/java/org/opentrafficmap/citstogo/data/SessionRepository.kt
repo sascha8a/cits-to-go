@@ -42,6 +42,8 @@ sealed interface SessionCommand {
         val latitudeE7: Int, val longitudeE7: Int, val positionTimeMs: Long, val packageRequestTimeMs: Long,
         val heading: Int, val positionAccurate: Boolean, val profileCode: Int) : SessionCommand
     data object RevokeTxApproval : SessionCommand
+    /** Position recording needs the host to keep location and the sensors alive in the background. */
+    data class PositionRecording(val active: Boolean) : SessionCommand
 }
 
 data class StationSnapshot(val stations: List<DiscoveredStation> = emptyList(), val roadSideUnits: List<DiscoveredStation> = emptyList())

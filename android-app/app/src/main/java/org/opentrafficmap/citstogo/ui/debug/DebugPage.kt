@@ -25,13 +25,18 @@ import java.util.Locale
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 
 @Composable
-fun DebugPage(
+internal fun DebugPage(
     status: SessionRuntime,
     connectionMode: ConnectionMode,
+    poti: PotiDebugUiState,
+    onPotiAction: (PotiDebugAction) -> Unit,
+    onPotiExport: () -> Unit,
 ) {
     val stats = status.capture.firmwareStatistics
     val androidBle = status.capture.bleDebugParameters
     val intersections = status.capture.intersectionDiagnostics
+
+    PotiDebugSection(poti, onPotiAction, onPotiExport)
 
     DebugSection("Android stream") {
         DebugRow("Connection", connectionMode.label)
@@ -164,7 +169,7 @@ fun DebugPage(
 }
 
 @Composable
-private fun DebugSection(
+internal fun DebugSection(
     title: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {

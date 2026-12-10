@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import org.opentrafficmap.citstogo.data.PhonePlacement
 import org.opentrafficmap.citstogo.data.SessionRepository
 import org.opentrafficmap.citstogo.data.UiPreferencesStore
 import org.opentrafficmap.citstogo.intersection.ApproachTracker
@@ -47,13 +48,16 @@ internal data class DriverUiState(
     val signals: List<DriverSignal>,
     /** All intersections with a MAPEM, whether matched or not. */
     val intersections: List<DriverIntersection>,
+    /** The user has not said yet how the phone travels with this kind of profile. */
+    val askPlacement: Boolean = false,
 )
 
 /** The signals ahead for the CAM vehicle profile: which lane the device is on, and when its signal changes. */
 internal class DriverViewModel(
     repository: SessionRepository,
-    preferences: UiPreferencesStore,
+    private val preferences: UiPreferencesStore,
     position: StateFlow<DevicePosition?>,
+    private val viewing: () -> AutoCloseable = { AutoCloseable {} },
 ) : ViewModel() {
     // Only touched by the single collector of [state], on Dispatchers.Default.
     private val tracker = ApproachTracker()
@@ -62,11 +66,16 @@ internal class DriverViewModel(
     val state: StateFlow<DriverUiState> = combine(
         repository.intersections,
         position,
-        preferences.state.map { it.vehicleProfile },
+        preferences.state.map { it.vehicleProfile to (it.phonePlacement == PhonePlacement.Unset) },
         ticker(),
-    ) { snapshots, fix, profile, nowMs -> compute(snapshots, fix, profile, nowMs) }
+    ) { snapshots, fix, (profile, ask), nowMs -> compute(snapshots, fix, profile, nowMs).copy(askPlacement = ask) }
         .flowOn(Dispatchers.Default)
         .screenState(viewModelScope, waiting(preferences.value.vehicleProfile, emptyList()))
+
+    /** The screen is in front of the user until the returned handle is closed. */
+    fun startViewing(): AutoCloseable = viewing()
+
+    fun choosePlacement(placement: PhonePlacement) = preferences.setPhonePlacement(placement, preferences.value.vehicleProfile)
 
     private fun waiting(profile: SremProfile, intersections: List<DriverIntersection>) =
         DriverUiState(profile, null, DriverStatus.WaitingForPosition, null, null, emptyList(), intersections)

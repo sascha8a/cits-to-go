@@ -14,6 +14,7 @@ import org.opentrafficmap.citstogo.data.QueueName
 import org.opentrafficmap.citstogo.data.SourceState
 import org.opentrafficmap.citstogo.data.StageMetrics
 import org.opentrafficmap.citstogo.data.TransmissionState
+import org.opentrafficmap.citstogo.gnss.FilterKind
 import org.opentrafficmap.citstogo.gnss.GnssState
 import org.opentrafficmap.citstogo.protocol.FirmwareStatistics
 import org.opentrafficmap.citstogo.transport.BleGattSerial
@@ -155,7 +156,11 @@ internal object PipelineAssembler {
             satellitesUsed = gnss.satellites?.used,
             satellitesVisible = gnss.satellites?.visible,
             dualFrequency = gnss.satellites?.dualFrequency == true,
-            smoothed = gnss.smoothing,
+            filter = gnss.filter,
+            imuActive = gnss.debug?.diagnostics?.imuActive ?: (gnss.filter == FilterKind.Ekf && gnss.estimate?.yawRateDegPerS != null),
+            fixType = gnss.estimate?.fixType,
+            recording = gnss.recording != null,
+            replaying = gnss.replaying,
         ),
     )
 

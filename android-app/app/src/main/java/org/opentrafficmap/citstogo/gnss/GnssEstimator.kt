@@ -25,6 +25,9 @@ class GnssEstimator {
     var estimate: GnssEstimate? = null
         private set
 
+    /** The filter's per-axis position variance in m², null while raw or without an estimate. */
+    val positionVarianceM2: Double? get() = if (smoothing && estimate != null) positionVariance else null
+
     private var last: GnssSample? = null
     private var originLatitude = 0.0
     private var originLongitude = 0.0
@@ -34,8 +37,12 @@ class GnssEstimator {
     private var covariance = 0.0
     private var velocityVariance = 0.0
     private var optimism = 1.0
-    private var outlier: GnssSample? = null
-    private var outliers = 0
+    /** Public so that a debug option can switch it off or scale it. */
+    val gate = OutlierGate()
+
+    /** Normalised innovation squared of the latest fix that was tested against the prediction. */
+    var lastNis: Double? = null
+        private set
     private var heading: Double? = null
     private var headingSigma: Double? = null
     private var headingElapsedNanos = 0L
@@ -47,8 +54,8 @@ class GnssEstimator {
         estimate = null
         last = null
         optimism = 1.0
-        outlier = null
-        outliers = 0
+        gate.clear()
+        lastNis = null
         heading = null
         headingSigma = null
         lastPreciseElapsedNanos = null
@@ -109,8 +116,10 @@ class GnssEstimator {
             val de = metresEast(sample.longitude) - east.position
             val dn = metresNorth(sample.latitude) - north.position
             val distanceSquared = de * de + dn * dn
-            if (distanceSquared / (positionVariance + sigma * sigma * optimism) > OUTLIER_GATE) {
-                if (!persists(sample, sigma)) {
+            val nis = distanceSquared / (positionVariance + sigma * sigma * optimism)
+            lastNis = nis
+            if (!gate.passesPosition(nis)) {
+                if (!gate.persists(metresEast(sample.longitude), metresNorth(sample.latitude), sample.elapsedNanos, sigma, sample.speedMps)) {
                     // As if this fix had not arrived; consumers extrapolate the previous estimate.
                     restore(before)
                     return null
@@ -127,8 +136,7 @@ class GnssEstimator {
                 correctVelocity(sample)
             }
         }
-        outliers = 0
-        outlier = null
+        gate.clear()
 
         val speed = hypot(east.velocity, north.velocity)
         // Without a measured or well-observed velocity there is no speed to report.
@@ -178,6 +186,7 @@ class GnssEstimator {
             fixElapsedNanos = sample.elapsedNanos,
             provider = sample.provider,
             mock = sample.mock,
+            fixType = sample.fixType,
             smoothed = smoothing,
             processNoise = processNoise,
         )
@@ -271,18 +280,6 @@ class GnssEstimator {
         return Triple(speed * sin(bearing), speed * cos(bearing), sigma * sigma)
     }
 
-    /** Whether rejected fixes agree with each other often enough to be where the device really is now. */
-    private fun persists(sample: GnssSample, sigma: Double): Boolean {
-        val before = outlier
-        val agrees = before != null && hypot(
-            metresEast(sample.longitude) - metresEast(before.longitude),
-            metresNorth(sample.latitude) - metresNorth(before.latitude),
-        ) <= 3 * sigma + (sample.speedMps ?: 0f) * (sample.elapsedNanos - before.elapsedNanos) / NANOS_PER_SECOND + 10.0
-        outliers = if (agrees) outliers + 1 else 1
-        outlier = sample
-        return outliers >= OUTLIERS_TO_ACCEPT
-    }
-
     private fun metresPerDegreeEast() = METRES_PER_DEGREE * cos(Math.toRadians(originLatitude))
 
     private fun metresEast(longitude: Double) = (longitude - originLongitude) * metresPerDegreeEast()
@@ -300,9 +297,6 @@ class GnssEstimator {
         private const val WEAK_SIGNAL_FACTOR = 1.5
         private const val MAX_OPTIMISM = 9.0
         private const val OPTIMISM_MEMORY = 0.9
-        /** Chi-square with two degrees of freedom, 99.9 %. */
-        private const val OUTLIER_GATE = 13.82
-        private const val OUTLIERS_TO_ACCEPT = 3
         private const val STANDING_SPEED_MPS = 0.5
         private const val STANDING_SPEED_SIGMA = 0.3
         private const val STANDING_PROCESS_NOISE = 0.1

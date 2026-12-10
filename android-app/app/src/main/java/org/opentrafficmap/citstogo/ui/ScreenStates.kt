@@ -1,5 +1,6 @@
 package org.opentrafficmap.citstogo.ui
 
+import org.opentrafficmap.citstogo.data.PhonePlacement
 import org.opentrafficmap.citstogo.ui.home.UsbDeviceOption
 import org.opentrafficmap.citstogo.ui.theme.ThemeMode
 import org.opentrafficmap.citstogo.ui.home.PacketSource
@@ -104,10 +105,12 @@ internal data class SettingsUiState(
     val retryIntervalSeconds: Int = ReconnectSettings.DEFAULT_RETRY_INTERVAL_S,
     val giveUpSeconds: Int = ReconnectSettings.DEFAULT_GIVE_UP_S,
     val smoothPosition: Boolean = true,
+    val phonePlacement: PhonePlacement = PhonePlacement.Unset,
 )
 
 internal sealed interface SettingsAction {
     data class SetSmoothPosition(val enabled: Boolean) : SettingsAction
+    data class SetPhonePlacement(val placement: PhonePlacement, val profile: SremProfile) : SettingsAction
     data class SetMqttEnabled(val enabled: Boolean) : SettingsAction
     data class SetDebugMenuEnabled(val enabled: Boolean) : SettingsAction
     data class SetThemeMode(val mode: ThemeMode) : SettingsAction
