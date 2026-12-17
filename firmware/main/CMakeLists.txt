@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS "platform.c" "cits_ble.c" "tx_custom.c"
-    PRIV_REQUIRES esp_driver_gpio esp_driver_usb_serial_jtag bt esp_event esp_timer esp_wifi nvs_flash
+    PRIV_REQUIRES esp_driver_gpio esp_driver_rmt esp_driver_usb_serial_jtag bt esp_event esp_timer esp_wifi nvs_flash
     INCLUDE_DIRS "."
 )
 

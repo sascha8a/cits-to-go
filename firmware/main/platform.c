@@ -7,7 +7,10 @@
 #include <string.h>
 #include <stdatomic.h>
 #include "driver/gpio.h"
+#include "driver/rmt_encoder.h"
+#include "driver/rmt_tx.h"
 #include "driver/usb_serial_jtag.h"
+#include "esp_rom_sys.h"
 #include "esp_check.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -44,9 +47,13 @@
 static TaskHandle_t executor_task, usb_reader_task, usb_writer_task;
 static QueueHandle_t usb_free, usb_capture, usb_control, radio_queue;
 static esp_timer_handle_t stats_timer;
-#if CONFIG_CITS_LED_ENABLED
+#if CONFIG_CITS_LED_ENABLED || CONFIG_CITS_LED_WS2812
 static esp_timer_handle_t led_timer;
 static _Atomic bool led_active;
+#endif
+#if CONFIG_CITS_LED_WS2812
+static rmt_channel_handle_t led_channel;
+static rmt_encoder_handle_t led_encoder;
 #endif
 static bool ble_discard;
 static _Atomic uint32_t usb_partial_drops;
@@ -67,10 +74,27 @@ void cits_platform_wake(void) { if (executor_task) xTaskNotifyGive(executor_task
 void cits_platform_wait(void) { (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY); }
 void cits_platform_input_consumed(void) { xTaskNotifyGive(usb_reader_task); }
 
-#if CONFIG_CITS_LED_ENABLED
+#if CONFIG_CITS_LED_WS2812
+/* One GRB pixel, MSB first. The line idles low after each frame (eot_level 0),
+ * and the pixel latches only after at least 50 us low. Waiting for the frame to
+ * finish and then holding low 60 us guarantees that latch before the next frame,
+ * even when an off and an on update are sent back to back. A busy channel drops
+ * the update; the next pulse or the off timer sends the state again. */
+static void ws2812_show(uint8_t r, uint8_t g, uint8_t b) {
+    const uint8_t pixel[3] = { g, r, b };
+    const rmt_transmit_config_t tx = { .loop_count = 0, .flags = { .eot_level = 0, .queue_nonblocking = 1 } };
+    if (rmt_transmit(led_channel, led_encoder, pixel, sizeof pixel, &tx) != ESP_OK) return;
+    if (rmt_tx_wait_all_done(led_channel, 1) == ESP_OK) esp_rom_delay_us(60);
+}
+#endif
+#if CONFIG_CITS_LED_WS2812 || CONFIG_CITS_LED_ENABLED
 static void led_off(void *arg) {
     (void)arg;
+#if CONFIG_CITS_LED_WS2812
+    ws2812_show(0, 0, 0);
+#else
     gpio_set_level(CONFIG_CITS_LED_GPIO, CONFIG_CITS_LED_ACTIVE_LOW ? 1 : 0);
+#endif
     atomic_store_explicit(&led_active, false, memory_order_release);
 }
 void cits_platform_led(void) {
@@ -78,7 +102,11 @@ void cits_platform_led(void) {
      * avoidable timer-queue traffic. One pulse already indicates activity;
      * ignore additional packets until that pulse expires. */
     if (atomic_exchange_explicit(&led_active, true, memory_order_acq_rel)) return;
+#if CONFIG_CITS_LED_WS2812
+    ws2812_show(0, CONFIG_CITS_LED_WS2812_BRIGHTNESS, 0);
+#else
     gpio_set_level(CONFIG_CITS_LED_GPIO, CONFIG_CITS_LED_ACTIVE_LOW ? 0 : 1);
+#endif
     int64_t timeout = CONFIG_CITS_LED_PULSE_MS * 1000LL;
     if (esp_timer_start_once(led_timer, timeout) != ESP_OK) {
         atomic_store_explicit(&led_active, false, memory_order_release);
@@ -271,10 +299,31 @@ static esp_err_t wifi_start(void) {
 int32_t cits_platform_start(void) {
     usb_serial_jtag_driver_config_t usb = { .rx_buffer_size = 1024, .tx_buffer_size = ENCODED_MAX };
     ESP_RETURN_ON_ERROR(usb_serial_jtag_driver_install(&usb), TAG, "USB");
-#if CONFIG_CITS_LED_ENABLED
+#if CONFIG_CITS_LED_WS2812
+    /* 10 MHz gives 100 ns ticks. WS2812 timing: 0 = 400 ns high + 800 ns low,
+     * 1 = 700 ns high + 600 ns low, both within the datasheet tolerances. */
+    const rmt_tx_channel_config_t led_tx = {
+        .gpio_num = CONFIG_CITS_LED_WS2812_GPIO,
+        .clk_src = RMT_CLK_SRC_DEFAULT,
+        .resolution_hz = 10 * 1000 * 1000,
+        .mem_block_symbols = SOC_RMT_MEM_WORDS_PER_CHANNEL,
+        .trans_queue_depth = 2,
+    };
+    ESP_RETURN_ON_ERROR(rmt_new_tx_channel(&led_tx, &led_channel), TAG, "LED RMT");
+    const rmt_bytes_encoder_config_t led_bytes = {
+        .bit0 = { .duration0 = 4, .level0 = 1, .duration1 = 8, .level1 = 0 },
+        .bit1 = { .duration0 = 7, .level0 = 1, .duration1 = 6, .level1 = 0 },
+        .flags = { .msb_first = 1 },
+    };
+    ESP_RETURN_ON_ERROR(rmt_new_bytes_encoder(&led_bytes, &led_encoder), TAG, "LED encoder");
+    ESP_RETURN_ON_ERROR(rmt_enable(led_channel), TAG, "LED enable");
+    ws2812_show(0, 0, 0);
+#elif CONFIG_CITS_LED_ENABLED
     const gpio_config_t led = { .pin_bit_mask = 1ULL << CONFIG_CITS_LED_GPIO, .mode = GPIO_MODE_OUTPUT };
     ESP_RETURN_ON_ERROR(gpio_config(&led), TAG, "LED");
     led_off(NULL);
+#endif
+#if CONFIG_CITS_LED_WS2812 || CONFIG_CITS_LED_ENABLED
     const esp_timer_create_args_t timer = { .callback = led_off, .name = "cits-led" };
     ESP_RETURN_ON_ERROR(esp_timer_create(&timer, &led_timer), TAG, "timer");
 #endif

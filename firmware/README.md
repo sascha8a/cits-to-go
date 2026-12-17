@@ -168,8 +168,8 @@ sdkconfig:
 | `CITS_BOARD` | Board | Differences | Status |
 |---|---|---|---|
 | `xiao-esp32c5` | Seeed XIAO ESP32-C5 | none | tested |
-| `waveshare-c5-zero` | Waveshare ESP32-C5-Zero | 4 MB flash, external antenna on GPIO26, no LED | tested by the PR #37 author |
-| `joyit-sbc-esp32c5` | joy-it SBC-ESP32-C5 | 4 MB flash, no LED (WS2812) | tested by the issue #43 reporter |
+| `waveshare-c5-zero` | Waveshare ESP32-C5-Zero | 4 MB flash, external antenna on GPIO26, WS2812 pulse on GPIO27 | tested by the PR #37 author (LED pulse untested) |
+| `joyit-sbc-esp32c5` | joy-it SBC-ESP32-C5 | 4 MB flash, WS2812 pulse on GPIO27 | tested by the issue #43 reporter (LED pulse untested) |
 | `otm-i5r-r1` | OpenTrafficMap receiver node | no LED (WS2812-type chain) | untested |
 
 ```sh
@@ -198,7 +198,7 @@ every image and writes `firmware-manifest.json` (used by the release script).
 | Replacement owner / stale-key recovery | Existing owner replaced after successful pairing; explicit enrollment needed |
 | Raw TX over either transport | Same type 2 request, fixed pool, 12 Mbit/s / 11a / BW20 radio adapter |
 | Correlated TX results and echo | Same type 3; successful submission echoes the supplied frame |
-| Configurable LED pulse | GPIO27, active low, 35 ms by default, one-shot hardware timer service |
+| Configurable LED pulse | Plain GPIO27 (active low, XIAO) or single WS2812 via RMT on GPIO27 (joy-it, Waveshare, dim green); 35 ms by default, one-shot hardware timer service |
 | Android CAM / SREM / arbitrary packet support | Payload bytes pass through unchanged; generation stays in Android |
 
 For exact field offsets see `../firmware/README.md`. Reserved bits and unknown

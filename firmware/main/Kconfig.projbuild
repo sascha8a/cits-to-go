@@ -79,9 +79,34 @@ menu "CITS-to-go Configuration"
 
     config CITS_LED_PULSE_MS
         int "Accepted packet LED pulse in milliseconds"
-        depends on CITS_LED_ENABLED
+        depends on CITS_LED_ENABLED || CITS_LED_WS2812
         range 1 1000
         default 35
+
+    config CITS_LED_WS2812
+        bool "Pulse a single WS2812 pixel for accepted packets"
+        default n
+        help
+            Drives one addressable RGB pixel through the RMT peripheral. Takes
+            precedence over CITS_LED_ENABLED; disable that option as well so the
+            two settings are not combined by accident.
+
+    config CITS_LED_WS2812_GPIO
+        int "WS2812 data GPIO"
+        depends on CITS_LED_WS2812
+        default 27
+        help
+            joy-it SBC-ESP32-C5 and Waveshare ESP32-C5-Zero connect their
+            WS2812 to GPIO27.
+
+    config CITS_LED_WS2812_BRIGHTNESS
+        int "WS2812 green level for the packet pulse (1-255)"
+        depends on CITS_LED_WS2812
+        range 1 255
+        default 25
+        help
+            Green channel value during a pulse. The default is about 10 %
+            so the pixel stays dim.
 
     config CITS_ANTENNA_SWITCH
         bool "Board has an onboard/external antenna switch"
