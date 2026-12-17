@@ -7,6 +7,7 @@ import org.maplibre.android.style.expressions.Expression.eq
 import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.expressions.Expression.literal
 import org.maplibre.android.style.expressions.Expression.product
+import org.maplibre.android.style.expressions.Expression.switchCase
 import org.maplibre.android.style.expressions.Expression.toColor
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
@@ -23,6 +24,7 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.opentrafficmap.citstogo.R
 import org.opentrafficmap.citstogo.intersection.Float2
+import org.opentrafficmap.citstogo.intersection.LaneStyle
 import org.opentrafficmap.citstogo.intersection.LaneType
 import org.opentrafficmap.citstogo.intersection.MapIntersection
 import org.opentrafficmap.citstogo.intersection.SceneConnector
@@ -46,6 +48,19 @@ internal data class DriverIntersection(
 )
 
 /** The intersections as GeoJSON, drawn from the same scene and lane styles as the Intersection View. */
+/**
+ * The lane style on the Driver View map. The tram lane is bolder here than in the Intersection View, where it was
+ * easy to miss while driving; the other lanes are the shared style.
+ */
+private fun driverStyle(type: LaneType): LaneStyle =
+    if (type == LaneType.TrackedVehicle) {
+        type.style().copy(
+            widthDp = 10f, backingWidthDp = 14f, backingAlpha = 0.8f, centerGapDp = 3.5f, unsignalizedAlpha = 1f,
+        )
+    } else {
+        type.style()
+    }
+
 internal object DriverMapFeatures {
     const val KIND = "kind"
     const val LANE = "lane"
@@ -58,6 +73,10 @@ internal object DriverMapFeatures {
     const val GAP_COLOR = "gapColor"
     const val HIGHLIGHT_COLOR = "highlightColor"
     const val MATCHED = "matched"
+    /** The lane a feature belongs to; for a connector, its ingress lane. */
+    const val LANE_ID = "laneId"
+    /** [org.opentrafficmap.citstogo.intersection.IntersectionKey.toString] of the intersection. */
+    const val INTERSECTION = "intersection"
 
     private const val MAX_CONTROL_DISTANCE_CM = 1_500f
 
@@ -68,7 +87,15 @@ internal object DriverMapFeatures {
         for (intersection in intersections) {
             val map = intersection.map
             val highlighted = intersection.highlightedLaneIds
-            fun add(kind: String, type: LaneType, points: List<Float2>, color: String, alpha: Float, matched: Boolean) {
+            fun add(
+                kind: String,
+                type: LaneType,
+                laneId: Int,
+                points: List<Float2>,
+                color: String,
+                alpha: Float,
+                matched: Boolean,
+            ) {
                 val coordinates = points.map { point ->
                     val (lat, lon) = map.latLonOfIntersectionCm(point)
                     Point.fromLngLat(lon, lat)
@@ -83,23 +110,25 @@ internal object DriverMapFeatures {
                     addStringProperty(GAP_COLOR, hex(R.color.surface))
                     addStringProperty(HIGHLIGHT_COLOR, hex(R.color.primary))
                     addBooleanProperty(MATCHED, matched)
+                    addNumberProperty(LANE_ID, laneId)
+                    addStringProperty(INTERSECTION, map.key.toString())
                 }
             }
 
             val scene = intersectionScene(map, intersection.visibleLaneIds)
             for (lane in scene.lanes) {
-                val style = lane.laneType.style()
+                val style = driverStyle(lane.laneType)
                 add(
-                    LANE, lane.laneType, lane.nodes.map { Float2(it.xCm.toFloat(), it.yCm.toFloat()) },
+                    LANE, lane.laneType, lane.id, lane.nodes.map { Float2(it.xCm.toFloat(), it.yCm.toFloat()) },
                     hex(style.colorRes), style.unsignalizedAlpha, lane.id in highlighted,
                 )
             }
             for (connector in scene.connectors) {
                 val phase = connector.phase(intersection.spat)
                 add(
-                    CONNECTOR, connector.lane.laneType, connector.curve(),
+                    CONNECTOR, connector.lane.laneType, connector.lane.id, connector.curve(),
                     hex(phase?.phaseColorResId() ?: connector.lane.laneType.style().colorRes),
-                    connectorAlpha(connector.signalized(intersection.spat), connector.tram),
+                    if (connector.tram) 1f else connectorAlpha(connector.signalized(intersection.spat), connector.tram),
                     connector.lane.id in highlighted || connector.target.id in highlighted,
                 )
             }
@@ -124,24 +153,41 @@ internal object DriverMapLayers {
     private const val HIGHLIGHT = "driver-highlight"
     private const val OWN_POSITION_LAYER_PREFIX = "mapbox-location-"
 
+    /** The lane and connector layers, the ones a tap on the map can hit. */
+    private val tappable = LinkedHashSet<String>()
+
+    fun tappableLayerIds(): Array<String> = tappable.toTypedArray()
+
     /** Adds, bottom to top: the matched approach, then all lanes and all connectors, each ordered by lane type. */
     fun addTo(style: Style) {
         if (style.getSource(SOURCE) != null) return
         style.addSource(GeoJsonSource(SOURCE))
         val ownPosition = style.layers.firstOrNull { it.id.startsWith(OWN_POSITION_LAYER_PREFIX) }?.id
+        tappable.clear()
         fun add(layer: LineLayer) {
             layer.setProperties(lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND))
             if (ownPosition != null) style.addLayerBelow(layer, ownPosition) else style.addLayer(layer)
+            if (layer.id != HIGHLIGHT) tappable += layer.id
         }
 
         add(
             LineLayer(HIGHLIGHT, SOURCE)
-                .withProperties(lineColor(colorOf(DriverMapFeatures.HIGHLIGHT_COLOR)), lineWidth(15f), lineOpacity(0.5f))
+                .withProperties(
+                    lineColor(colorOf(DriverMapFeatures.HIGHLIGHT_COLOR)),
+                    lineWidth(
+                        switchCase(
+                            eq(get(DriverMapFeatures.TYPE), literal(LaneType.TrackedVehicle.name)),
+                            literal(22f),
+                            literal(15f),
+                        ),
+                    ),
+                    lineOpacity(0.5f),
+                )
                 .withFilter(eq(get(DriverMapFeatures.MATCHED), true)),
         )
         for (kind in listOf(DriverMapFeatures.LANE, DriverMapFeatures.CONNECTOR)) {
             for (type in LaneType.entries.sortedBy { it.renderOrder() }) {
-                val lane = type.style()
+                val lane = driverStyle(type)
                 val filter = all(
                     eq(get(DriverMapFeatures.KIND), literal(kind)),
                     eq(get(DriverMapFeatures.TYPE), literal(type.name)),

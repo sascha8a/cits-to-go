@@ -44,7 +44,10 @@ internal fun angleDifferenceDeg(a: Double, b: Double): Double {
 internal fun approaches(map: MapIntersection, profile: SremProfile): List<Approach> {
     val usable = map.lanes.filter { it.nodes.size >= 2 }
     if (profile == SremProfile.PEDESTRIAN) {
-        return usable.filter { it.isSelectableFor(profile) }.map { Approach(map.key, listOf(it)) }
+        val selectable = usable.filter { it.isSelectableFor(profile) }
+        // A sidewalk only stands in for a crossing where the map has none; it must not win over one.
+        val crossings = selectable.filter { it.laneType == LaneType.Crosswalk }
+        return (crossings.ifEmpty { selectable }).map { Approach(map.key, listOf(it)) }
     }
     val bicycle = profile == SremProfile.BICYCLE
     val ingress = usable.filter {
@@ -55,6 +58,10 @@ internal fun approaches(map: MapIntersection, profile: SremProfile): List<Approa
         Approach(map.key, own.ifEmpty { lanes })
     }
 }
+
+/** The arm that lane [laneId] of [map] belongs to for [profile]; null when the lane is no arm's ingress for it. */
+internal fun armOfLane(map: MapIntersection, profile: SremProfile, laneId: Int): Approach? =
+    approaches(map, profile).firstOrNull { laneId in it.laneIds }
 
 /** Groups by the MAPEM approach id; lanes without one join an arm that runs the same way next to them. */
 private fun arms(lanes: List<MapLane>): List<List<MapLane>> {

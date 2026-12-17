@@ -259,6 +259,8 @@ private fun DriverRoute(model: DriverViewModel, chrome: AppChromeState, modifier
     DriverViewPage(
         state = state,
         onChoosePlacement = model::choosePlacement,
+        onLaneTap = model::onLaneTap,
+        onClearChoice = model::clearChoice,
         darkTheme = resolveDarkTheme(chrome.themeMode, isSystemInDarkTheme()),
         modifier = modifier,
     )

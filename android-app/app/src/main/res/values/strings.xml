@@ -297,6 +297,8 @@
     <string name="driver_no_approach">No signalised intersection ahead for %1$s.</string>
     <string name="driver_no_signal">Intersection map received, but no current signal timing.</string>
     <string name="driver_recenter">Follow my position</string>
+    <string name="driver_manual">Manual</string>
+    <string name="driver_manual_clear">Manual selection, return to automatic</string>
     <string name="driver_distance">%1$d m to the stop line</string>
     <string name="driver_phase_red">Red</string>
     <string name="driver_phase_red_amber">Red and amber</string>

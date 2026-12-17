@@ -40,6 +40,28 @@ class DriverMapFeaturesTest {
     }
 
     @Test
+    fun everyFeatureNamesItsIntersectionAndLaneSoThatAPressCanFindTheArm() {
+        val intersection = DriverIntersection(map, spat = null, visibleLaneIds = setOf(1, 3, 5, 14))
+
+        val features = DriverMapFeatures.build(listOf(intersection), ::colorOf).features().orEmpty()
+
+        assertTrue(features.all { it.getStringProperty(DriverMapFeatures.INTERSECTION) == DriverFixtures.key.toString() })
+        val lanes = features.filter { it.getStringProperty(DriverMapFeatures.KIND) == DriverMapFeatures.LANE }
+        assertEquals(setOf(1, 3, 5, 14), lanes.map { it.getNumberProperty(DriverMapFeatures.LANE_ID).toInt() }.toSet())
+    }
+
+    @Test
+    fun tramLanesAreDrawnAtFullOpacityOnTheDriverMap() {
+        val intersection = DriverIntersection(map, spat = null, visibleLaneIds = setOf(11))
+
+        val features = DriverMapFeatures.build(listOf(intersection), ::colorOf).features().orEmpty()
+
+        val tram = features.filter { it.getStringProperty(DriverMapFeatures.TYPE) == "TrackedVehicle" }
+        assertTrue(tram.isNotEmpty())
+        assertTrue(tram.all { it.getNumberProperty(DriverMapFeatures.ALPHA).toFloat() == 1f })
+    }
+
+    @Test
     fun drawsOnlyVisibleLanesWithPhaseColouredConnectorsAndMarksTheMatchedOnes() {
         val spat = DriverFixtures.spat(1 to listOf(DriverFixtures.green(200)))
         val intersection = DriverIntersection(map, spat, visibleLaneIds = setOf(1, 3, 5, 14), highlightedLaneIds = setOf(1))

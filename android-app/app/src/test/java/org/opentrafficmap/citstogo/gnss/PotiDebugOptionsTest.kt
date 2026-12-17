@@ -36,9 +36,18 @@ class PotiDebugOptionsTest {
     }
 
     @Test
+    fun theEkfWithItsCompassIsTheDefault() {
+        val defaults = PotiDebugOptions()
+
+        assertEquals(FilterKind.Ekf, defaults.filter)
+        assertTrue(defaults.useCompass)
+        assertEquals(FilterKind.Ekf, PotiDebugOptions.decode(null).filter)
+    }
+
+    @Test
     fun motionSensorsAreOnlyWantedByTheEkf() {
-        assertFalse(PotiDebugOptions().needsMotion)
-        assertTrue(PotiDebugOptions(filter = FilterKind.Ekf).needsMotion)
+        assertTrue(PotiDebugOptions().needsMotion)
+        assertFalse(PotiDebugOptions(filter = FilterKind.ConstantVelocity).needsMotion)
         assertFalse(PotiDebugOptions(filter = FilterKind.Ekf, useGyro = false, useCompass = false, useWalkingAxis = false).needsMotion)
     }
 }

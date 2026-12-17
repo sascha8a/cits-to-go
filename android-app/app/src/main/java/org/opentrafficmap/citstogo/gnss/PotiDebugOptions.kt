@@ -6,7 +6,7 @@ package org.opentrafficmap.citstogo.gnss
  * "raw" is the user-facing "Smooth position" switch.
  */
 data class PotiDebugOptions(
-    val filter: FilterKind = FilterKind.ConstantVelocity,
+    val filter: FilterKind = FilterKind.Ekf,
     val useGyro: Boolean = true,
     val useAccelerometer: Boolean = false,
     val useCompass: Boolean = true,

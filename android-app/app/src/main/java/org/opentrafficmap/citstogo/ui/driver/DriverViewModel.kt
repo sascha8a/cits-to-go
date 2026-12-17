@@ -5,17 +5,22 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import org.opentrafficmap.citstogo.data.PhonePlacement
 import org.opentrafficmap.citstogo.data.SessionRepository
 import org.opentrafficmap.citstogo.data.UiPreferencesStore
 import org.opentrafficmap.citstogo.intersection.ApproachTracker
 import org.opentrafficmap.citstogo.intersection.DriverSignal
+import org.opentrafficmap.citstogo.intersection.IntersectionKey
 import org.opentrafficmap.citstogo.intersection.IntersectionSnapshot
+import org.opentrafficmap.citstogo.intersection.ManualChoice
+import org.opentrafficmap.citstogo.intersection.armOfLane
 import org.opentrafficmap.citstogo.intersection.driverSignals
 import org.opentrafficmap.citstogo.intersection.isStale
 import org.opentrafficmap.citstogo.intersection.visibleLaneIds
@@ -38,6 +43,9 @@ internal enum class DriverStatus {
     Active,
 }
 
+/** The arm the user pressed on the map, which the match is following until they leave it. */
+internal data class ChosenArm(val intersection: IntersectionKey, val laneIds: Set<Int>)
+
 internal data class DriverUiState(
     val profile: SremProfile,
     val position: DevicePosition?,
@@ -50,7 +58,12 @@ internal data class DriverUiState(
     val intersections: List<DriverIntersection>,
     /** The user has not said yet how the phone travels with this kind of profile. */
     val askPlacement: Boolean = false,
+    /** Set while the match is the arm the user pressed, not the one the matcher found. */
+    val chosenArm: ChosenArm? = null,
 )
+
+/** A tap on the map. [serial] makes each tap count, even one that repeats the previous choice. */
+private data class ChoiceRequest(val choice: ManualChoice?, val serial: Int)
 
 /** The signals ahead for the CAM vehicle profile: which lane the device is on, and when its signal changes. */
 internal class DriverViewModel(
@@ -62,13 +75,18 @@ internal class DriverViewModel(
     // Only touched by the single collector of [state], on Dispatchers.Default.
     private val tracker = ApproachTracker()
     private var trackedProfile: SremProfile? = null
+    private var appliedChoiceSerial = 0
+    private val choices = MutableStateFlow(ChoiceRequest(null, 0))
 
     val state: StateFlow<DriverUiState> = combine(
         repository.intersections,
         position,
         preferences.state.map { it.vehicleProfile to (it.phonePlacement == PhonePlacement.Unset) },
         ticker(),
-    ) { snapshots, fix, (profile, ask), nowMs -> compute(snapshots, fix, profile, nowMs).copy(askPlacement = ask) }
+        choices,
+    ) { snapshots, fix, (profile, ask), nowMs, choice ->
+        compute(snapshots, fix, profile, nowMs, choice).copy(askPlacement = ask)
+    }
         .flowOn(Dispatchers.Default)
         .screenState(viewModelScope, waiting(preferences.value.vehicleProfile, emptyList()))
 
@@ -76,6 +94,24 @@ internal class DriverViewModel(
     fun startViewing(): AutoCloseable = viewing()
 
     fun choosePlacement(placement: PhonePlacement) = preferences.setPhonePlacement(placement, preferences.value.vehicleProfile)
+
+    /**
+     * A press on the lane [laneId] of the intersection named [intersection] (its key as text). Pressing the arm that is
+     * already chosen, or a lane that cannot be chosen, returns to automatic.
+     */
+    fun onLaneTap(intersection: String, laneId: Int) {
+        val current = state.value
+        val map = current.intersections.firstOrNull { it.map.key.toString() == intersection }?.map ?: return
+        val chosen = current.chosenArm
+        val again = chosen != null && chosen.intersection == map.key && laneId in chosen.laneIds
+        val selectable = armOfLane(map, current.profile, laneId) != null
+        request(if (again || !selectable) null else ManualChoice(map.key, laneId))
+    }
+
+    /** A press beside every lane, or on the "Manual" chip: back to automatic matching. */
+    fun clearChoice() = request(null)
+
+    private fun request(choice: ManualChoice?) = choices.update { ChoiceRequest(choice, it.serial + 1) }
 
     private fun waiting(profile: SremProfile, intersections: List<DriverIntersection>) =
         DriverUiState(profile, null, DriverStatus.WaitingForPosition, null, null, emptyList(), intersections)
@@ -85,11 +121,16 @@ internal class DriverViewModel(
         fix: DevicePosition?,
         profile: SremProfile,
         nowMs: Long,
+        choice: ChoiceRequest,
     ): DriverUiState {
         if (trackedProfile != profile) {
             // A different lane type may apply to the same spot.
             trackedProfile = profile
             tracker.clear()
+        }
+        if (choice.serial != appliedChoiceSerial) {
+            appliedChoiceSerial = choice.serial
+            tracker.choose(choice.choice)
         }
         val intersections = snapshots.mapNotNull { snapshot ->
             val map = snapshot.map ?: return@mapNotNull null
@@ -115,6 +156,7 @@ internal class DriverViewModel(
             intersections = intersections.map {
                 if (it === matched) it.copy(highlightedLaneIds = approach.laneIds) else it
             },
+            chosenArm = if (tracked.manual) ChosenArm(matched.map.key, approach.laneIds) else null,
         )
     }
 

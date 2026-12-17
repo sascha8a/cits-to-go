@@ -3,6 +3,7 @@ package org.opentrafficmap.citstogo.ui.driver
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,12 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.material.icons.rounded.UTurnLeft
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.testTag
@@ -34,20 +34,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -69,6 +70,8 @@ internal fun DriverViewPage(
     darkTheme: Boolean,
     modifier: Modifier = Modifier,
     onChoosePlacement: (PhonePlacement) -> Unit = {},
+    onLaneTap: (String, Int) -> Unit = { _, _ -> },
+    onClearChoice: () -> Unit = {},
 ) {
     if (state.askPlacement) PlacementDialog(PhonePlacement.defaultFor(state.profile), onChoosePlacement)
     var follow by rememberSaveable { mutableStateOf(true) }
@@ -97,6 +100,8 @@ internal fun DriverViewPage(
             modifier = Modifier.fillMaxSize(),
             driverIntersections = state.intersections,
             driverBottomOverlayPx = bottomHeightPx,
+            onDriverLaneTap = onLaneTap,
+            onDriverEmptyTap = onClearChoice,
         )
         // Only the signal belongs at the top; everything else stays out of the way at the bottom.
         if (state.status == DriverStatus.Active) {
@@ -116,12 +121,26 @@ internal fun DriverViewPage(
                     Icon(Icons.Rounded.MyLocation, contentDescription = stringResource(R.string.driver_recenter))
                 }
             }
+            if (state.chosenArm != null) ManualChip(onClearChoice, Modifier.padding(horizontal = 12.dp))
             // Measured around the bar, so that the compass also moves down when there is no text.
             Box(Modifier.fillMaxWidth().onSizeChanged { bottomHeightPx = it.height }) {
                 StatusBar(state, Modifier.fillMaxWidth())
             }
         }
     }
+}
+
+/** Shows that the pressed arm is followed rather than the matcher's, and undoes that. */
+@Composable
+private fun ManualChip(onClear: () -> Unit, modifier: Modifier) {
+    val description = stringResource(R.string.driver_manual_clear)
+    AssistChip(
+        onClick = onClear,
+        label = { Text(stringResource(R.string.driver_manual)) },
+        trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
+        colors = AssistChipDefaults.assistChipColors(containerColor = CitsTheme.colors.card),
+        modifier = modifier.testTag("driver_manual_chip").semantics { contentDescription = description },
+    )
 }
 
 /** Asked once; the answer can be changed in the settings, so dismissing it keeps the suggestion. */
@@ -183,12 +202,12 @@ private fun SignalCard(signal: DriverSignal, single: Boolean, modifier: Modifier
     Column(
         modifier = modifier
             .background(colorResource(signal.color.cardColorResId()), RoundedCornerShape(16.dp))
-            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .padding(horizontal = 4.dp, vertical = 8.dp)
             .clearAndSetSemantics { contentDescription = description },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (icons.isNotEmpty()) {
-            TurnArrows(icons, ink, if (single) 104.dp else 80.dp)
+            TurnArrows(icons, ink, if (single) 96.dp else 72.dp)
         } else if (!single) {
             // A direction without an arrow (other) is written out, as there is nothing to draw.
             FittedText(turnLabel(signal.turns.first()), 30.sp, ink)
@@ -205,19 +224,23 @@ private fun SignalCard(signal: DriverSignal, single: Boolean, modifier: Modifier
 
 /** The turn arrows, large enough to read at a glance; several share the width and shrink rather than clip. */
 @Composable
-private fun TurnArrows(icons: List<ImageVector>, ink: Color, height: Dp) {
-    Row(
-        Modifier.fillMaxWidth().height(height),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        icons.forEach { icon ->
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = ink,
-                modifier = Modifier.weight(1f, fill = false).fillMaxHeight().scale(ARROW_SCALE),
-            )
+private fun TurnArrows(icons: List<Int>, ink: Color, height: Dp) {
+    // Each arrow is a square as large as the height allows, and shrinks only when several would not fit the width.
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
+        val side = minOf(maxHeight, maxWidth / icons.size)
+        Row(
+            Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            icons.forEach { icon ->
+                Icon(
+                    painter = painterResource(icon),
+                    contentDescription = null,
+                    tint = ink,
+                    modifier = Modifier.size(side),
+                )
+            }
         }
     }
 }
@@ -241,14 +264,12 @@ private fun FittedText(text: String, size: TextUnit, color: Color) {
 
 private val MIN_TEXT = 16.sp
 
-/** Material arrows fill only two thirds of their box; this draws them into that padding. */
-private const val ARROW_SCALE = 1.35f
-
-private fun turnIcon(turn: TurnDirection): ImageVector? = when (turn) {
-    TurnDirection.UTurn -> Icons.Rounded.UTurnLeft
-    TurnDirection.Left -> Icons.AutoMirrored.Rounded.ArrowBack
-    TurnDirection.Straight -> Icons.Rounded.ArrowUpward
-    TurnDirection.Right -> Icons.AutoMirrored.Rounded.ArrowForward
+/** Bold arrows drawn to fill their whole box, so they read from a distance. */
+private fun turnIcon(turn: TurnDirection): Int? = when (turn) {
+    TurnDirection.UTurn -> R.drawable.ic_turn_uturn
+    TurnDirection.Left -> R.drawable.ic_turn_left
+    TurnDirection.Straight -> R.drawable.ic_turn_straight
+    TurnDirection.Right -> R.drawable.ic_turn_right
     TurnDirection.Other -> null
 }
 

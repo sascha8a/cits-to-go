@@ -10,6 +10,7 @@ import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.RectF
 import android.location.Location
 import android.view.Gravity
 import androidx.compose.foundation.background
@@ -83,6 +84,8 @@ private const val FOLLOW_TRANSITION_MS = 750L
 private const val FOCUS_ZOOM = 17.0
 // Driver View: close and tilted like a navigation map, turning with the course.
 private const val DRIVER_ZOOM = 17.5
+/** How far from the finger a press still hits a lane, in dp. */
+private const val DRIVER_TAP_SLOP_DP = 18f
 private const val DRIVER_MIN_ZOOM = 16.0
 private const val DRIVER_TILT = 55.0
 private const val DRIVER_POSITION_FROM_TOP = 0.75
@@ -124,6 +127,10 @@ internal fun MapLibreSurface(
     driverBottomOverlayPx: Int = 0,
     /** Draws the poses of the PoTi node while the debug menu is on. */
     potiDebug: PotiDebug? = null,
+    /** A press on a lane of the Driver View map: the intersection's key as text, and the lane id. */
+    onDriverLaneTap: (String, Int) -> Unit = { _, _ -> },
+    /** A press on the Driver View map that hits no lane. */
+    onDriverEmptyTap: () -> Unit = {},
 ) {
     val driverMode = driverIntersections != null
     val context = LocalContext.current
@@ -141,6 +148,8 @@ internal fun MapLibreSurface(
     val compassMarginPx = with(LocalDensity.current) { COMPASS_MARGIN.roundToPx() }
     val latestFollowChange by rememberUpdatedState(onFollowChange)
     val latestMarkerTap by rememberUpdatedState(onMarkerTap)
+    val latestDriverLaneTap by rememberUpdatedState(onDriverLaneTap)
+    val latestDriverEmptyTap by rememberUpdatedState(onDriverEmptyTap)
     val latestFocus by rememberUpdatedState(focus)
 
     val mapView = remember(lifecycleOwner) {
@@ -201,9 +210,27 @@ internal fun MapLibreSurface(
                 override fun onMoveEnd(detector: MoveGestureDetector) = Unit
             }
             val clickListener = MapLibreMap.OnMapClickListener { point ->
+                val screen = loadedMap.projection.toScreenLocation(point)
+                if (driverMode) {
+                    // A lane is thin, so the press counts within a small box around the finger.
+                    val layers = DriverMapLayers.tappableLayerIds()
+                    val slop = DRIVER_TAP_SLOP_DP * mapView.resources.displayMetrics.density
+                    val lane = loadedMap.queryRenderedFeatures(
+                        RectF(screen.x - slop, screen.y - slop, screen.x + slop, screen.y + slop),
+                        *layers,
+                    ).minByOrNull { if (it.getStringProperty(DriverMapFeatures.KIND) == DriverMapFeatures.LANE) 0 else 1 }
+                    val key = lane?.getStringProperty(DriverMapFeatures.INTERSECTION)
+                    val laneId = lane?.getNumberProperty(DriverMapFeatures.LANE_ID)
+                    if (key != null && laneId != null) {
+                        latestDriverLaneTap(key, laneId.toInt())
+                    } else {
+                        latestDriverEmptyTap()
+                    }
+                    return@OnMapClickListener true
+                }
                 val tapped = loadedMap
                     .queryRenderedFeatures(
-                        loadedMap.projection.toScreenLocation(point),
+                        screen,
                         LiveMapLayers.FOCUS,
                         LiveMapLayers.STATIONS,
                         LiveMapLayers.STATION_POINTERS,
