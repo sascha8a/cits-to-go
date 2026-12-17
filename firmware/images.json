@@ -16,7 +16,7 @@
       "id": "joyit-sbc-esp32c5",
       "name": "joy-it SBC-ESP32-C5",
       "note": "Connect the USB-C port labelled USB, not the one labelled UART.",
-      "experimental": true
+      "experimental": false
     },
     {
       "id": "otm-i5r-r1",

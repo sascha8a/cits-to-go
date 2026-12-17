@@ -150,7 +150,7 @@ pass a different output directory as the first argument. Upload every file,
 including `firmware-manifest.json`; without it the app only offers the XIAO image.
 
 Supported boards: Seeed XIAO ESP32-C5, Waveshare ESP32-C5-Zero, joy-it
-SBC-ESP32-C5 (untested) and the OpenTrafficMap receiver node (untested). See
+SBC-ESP32-C5 and the OpenTrafficMap receiver node (untested). See
 `firmware/README.md` to add one.
 
 ---
