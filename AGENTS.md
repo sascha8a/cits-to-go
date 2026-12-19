@@ -1,8 +1,3 @@
-# Versioning
-
-* For each new feature, increase the minor version
-* For each bugfix, increase the fix version
-
 # Android Development Guidelines
 
 ## Project conventions
