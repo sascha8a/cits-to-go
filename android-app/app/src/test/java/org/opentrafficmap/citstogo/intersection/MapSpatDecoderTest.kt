@@ -349,7 +349,16 @@ class MapSpatDecoderTest {
         assertEquals(7, connection.connectionId)
     }
 
-    private fun syntheticTwoLaneMapem(maneuverBits: Int? = null): ItsPacket {
+    @Test
+    fun keepsTheIntersectionsOfAMapemThatCarriesMoreAfterThem() {
+        // Vienna and Graz road side units add a restrictionList; the intersections come before it.
+        val map = MapSpatDecoder.decodeMap(syntheticTwoLaneMapem(hasTrailingLists = true), 1_000L).single()
+
+        assertEquals(IntersectionKey(43, 4_036), map.key)
+        assertEquals(listOf(1, 2), map.lanes.map { it.id })
+    }
+
+    private fun syntheticTwoLaneMapem(maneuverBits: Int? = null, hasTrailingLists: Boolean = false): ItsPacket {
         val writer = TestBitWriter()
         // MapData optionality.
         writer.bit(false) // extension
@@ -357,9 +366,9 @@ class MapSpatDecoderTest {
         writer.bit(false) // layerType
         writer.bit(false) // layerId
         writer.bit(true)  // intersections
-        writer.bit(false) // roadSegments
-        writer.bit(false) // dataParameters
-        writer.bit(false) // restrictionList
+        writer.bit(hasTrailingLists) // roadSegments
+        writer.bit(hasTrailingLists) // dataParameters
+        writer.bit(hasTrailingLists) // restrictionList
         writer.bit(false) // regionalExtension
         writer.constrained(0, 0, 127) // layerType (read unconditionally by the decoder)
         writer.constrained(1, 1, 32) // one intersection

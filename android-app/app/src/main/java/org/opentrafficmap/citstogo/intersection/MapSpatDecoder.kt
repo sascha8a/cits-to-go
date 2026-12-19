@@ -28,10 +28,8 @@ object MapSpatDecoder {
         val hasLayerType = reader.bit()
         val hasLayerId = reader.bit()
         val hasIntersections = reader.bit()
-        val hasRoadSegments = reader.bit()
-        val hasDataParameters = reader.bit()
-        val hasRestrictionList = reader.bit()
-        val hasRegional = reader.bit()
+        // roadSegments, dataParameters, restrictionList and regional follow the intersections and are not read.
+        reader.skipBits(4)
         if (hasTimeStamp) reader.constrained(0, 527040)
         reader.constrained(0, 127)
         if (hasLayerType) reader.enumerated(8, extensible = true)
@@ -41,10 +39,6 @@ object MapSpatDecoder {
         } else {
             emptyList()
         }
-        if (hasRoadSegments || hasDataParameters || hasRestrictionList) {
-            throw UperDecodeException("Unsupported MAPEM optional branch")
-        }
-        if (hasRegional) reader.skipRegionalExtensions()
         return intersections
     }
 
