@@ -1,0 +1,6 @@
+# Waveshare ESP32-C5-WIFI6-KIT (ESP32-C5-WROOM-1, 16 or 32 MB flash): the 8 MB
+# base config fits. No antenna switch; -U kits carry the external-antenna module.
+# The RGB LED (GPIO27) is a single WS2812, driven through RMT.
+# CONFIG_CITS_LED_ENABLED is not set
+CONFIG_CITS_LED_WS2812=y
+CONFIG_CITS_LED_WS2812_GPIO=27

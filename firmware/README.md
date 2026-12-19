@@ -169,6 +169,7 @@ sdkconfig:
 |---|---|---|---|
 | `xiao-esp32c5` | Seeed XIAO ESP32-C5 | none | tested |
 | `waveshare-c5-zero` | Waveshare ESP32-C5-Zero | 4 MB flash, external antenna on GPIO26, WS2812 pulse on GPIO27 | tested by the PR #37 author (LED pulse untested) |
+| `waveshare-c5-wifi6-kit` | Waveshare ESP32-C5-WIFI6-KIT (WROOM-1) | WS2812 pulse on GPIO27; use the native USB-C port, not the CH343 one | tested by the PR author over USB and Bluetooth (LED pulse untested) |
 | `joyit-sbc-esp32c5` | joy-it SBC-ESP32-C5 | 4 MB flash, WS2812 pulse on GPIO27 | tested by the issue #43 reporter (LED pulse untested) |
 | `otm-i5r-r1` | OpenTrafficMap receiver node | no LED (WS2812-type chain) | untested |
 
