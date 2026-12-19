@@ -107,9 +107,48 @@ object SsemDecoder {
         val stationId = vehicleId()
         val requestId = constrained(0, 255).toInt()
         val sequenceNumber = constrained(0, 127).toInt()
-        if (hasRole) enumerated(rootValues = 23, extensible = true)
-        if (hasTypeData) throw UperDecodeException("SignalRequesterInfo typeData is not supported")
+        if (hasRole) skipBasicVehicleRole()
+        if (hasTypeData) skipRequestorType()
         return RequesterInfo(stationId, requestId, sequenceNumber)
+    }
+
+    /**
+     * Skips a `RequestorType`, which the C-Roads profile makes mandatory in `SignalRequesterInfo`: role, then the
+     * optional subrole, importance level, ISO 3833 type, HPMS type and a single regional extension.
+     */
+    private fun UperBitReader.skipRequestorType() {
+        val hasExtension = bit()
+        val hasSubrole = bit()
+        val hasRequest = bit()
+        val hasIso3883 = bit()
+        val hasHpmsType = bit()
+        val hasRegional = bit()
+        skipBasicVehicleRole()
+        if (hasSubrole) constrained(0, 15)
+        if (hasRequest) constrained(0, 15)
+        if (hasIso3883) constrained(0, 255)
+        if (hasHpmsType) skipExtensibleEnumerated(rootValues = 16)
+        if (hasRegional) {
+            // RegionalExtension {{Reg-RequestorType}}: one extension, not a list.
+            constrained(0, 255)
+            skipOpenType()
+        }
+        if (hasExtension) skipExtensionAdditions()
+    }
+
+    /** `BasicVehicleRole` has 23 root values; `tram (23)` and later values follow the extension marker. */
+    private fun UperBitReader.skipBasicVehicleRole() {
+        skipExtensibleEnumerated(rootValues = 23)
+    }
+
+    /** Skips an extensible ENUMERATED value, including values after the extension marker. */
+    private fun UperBitReader.skipExtensibleEnumerated(rootValues: Int) {
+        if (bit() == false) {
+            constrained(0, rootValues - 1L)
+            return
+        }
+        // The index among the extension values, as a normally small non-negative whole number.
+        if (bit() == false) skipBits(6) else skipOctets(lengthDeterminant())
     }
 
     private fun UperBitReader.vehicleId(): Long? {
