@@ -8,6 +8,8 @@ address of its frames, or, for a station heard only through forwarders, by the
 MID of its GeoNetworking address. The columns are MAC address, last seen, first
 seen, GeoNetworking position, one counter per decoded ITS message type (DENM,
 CAM, SPATEM, MAPEM, IVIM, SREM, SSEM), last RSSI and best RSSI.
+The info button in the toolbar opens a legend that spells out each message type
+and what it means; the Pipeline page offers the same legend next to its message counts.
 
 Every column sorts by tapping its header. Filtering is per column behind the funnel icon, and each
 kind of column gets an editor that fits its values: the MAC address matches as text (contains, starts

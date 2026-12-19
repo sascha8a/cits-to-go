@@ -51,6 +51,7 @@ import org.opentrafficmap.citstogo.data.PositionDetail
 import org.opentrafficmap.citstogo.gnss.FilterKind
 import org.opentrafficmap.citstogo.gnss.FixType
 import org.opentrafficmap.citstogo.data.QueueGauge
+import org.opentrafficmap.citstogo.ui.components.MessageTypeLegendButton
 import org.opentrafficmap.citstogo.ui.components.StatusChip
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 
@@ -314,7 +315,11 @@ private fun StageRow(name: String, rate: String, average: String, worst: String,
 @Composable
 private fun MessageTypes(messages: List<MessageTypeUi>) {
     Column(Modifier.fillMaxWidth().testTag("pipeline_messages"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.pipeline_messages_title), style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.pipeline_messages_title), style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f))
+            MessageTypeLegendButton()
+        }
         messages.forEach { message ->
             Row(Modifier.fillMaxWidth()) {
                 Text(message.type?.label ?: stringResource(R.string.pipeline_message_other),

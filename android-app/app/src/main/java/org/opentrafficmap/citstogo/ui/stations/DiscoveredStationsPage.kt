@@ -72,6 +72,7 @@ import org.opentrafficmap.citstogo.station.StationColumn
 import org.opentrafficmap.citstogo.station.StationColumnKind
 import org.opentrafficmap.citstogo.station.StationTableState
 import org.opentrafficmap.citstogo.station.StationTime
+import org.opentrafficmap.citstogo.ui.components.MessageTypeLegendButton
 import org.opentrafficmap.citstogo.ui.theme.CitsTheme
 import org.opentrafficmap.citstogo.R
 
@@ -247,6 +248,7 @@ private fun StationTableToolbar(
             )
             TextButton(onClick = onReset) { Text("Reset", fontSize = 14.sp) }
             TextButton(onClick = onClear) { Text("Clear list", fontSize = 14.sp) }
+            MessageTypeLegendButton()
         }
         if (overrides.isNotEmpty()) {
             Row(
